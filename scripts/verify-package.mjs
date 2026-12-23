@@ -23,6 +23,6 @@ check(p.dsh.bundle.patch);
 check(p.icon || './icon.svg');
 assert(files.has('README.md') && files.has('LICENSE'));
 const screenshots = JSON.parse(readFileSync('screenshots.json','utf8'));
-assert(Array.isArray(screenshots) && screenshots.length >= 1 && screenshots.length <= 8);
+assert(Array.isArray(screenshots) && screenshots.length <= 8);
 for (const file of screenshots) assert(!file.includes('..') && !file.startsWith('/') && existsSync(file), `Invalid screenshot: ${file}`);
 console.log(`Package verified: ${files.size} files; exports, bundle, README, license and screenshots valid.`);

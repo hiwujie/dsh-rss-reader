@@ -1,5 +1,5 @@
 name: 功能建议 / Feature request
-description: 建议改进乔木 RSS 的工作流
+description: 建议改进 DSH RSS Reader 的工作流
 body:
   - type: textarea
     id: scenario
