@@ -70,19 +70,16 @@ const fakeCtx = {
 };
 await pluginExports.apply(fakeCtx);
 if (mounted[0].descriptors.length < 20) throw new Error('remote descriptors missing');
-if (registrations['sidebar.panellist']?.props?.id !== 'qiaomu-rss') throw new Error('sidebar registration wrong');
+if (registrations['sidebar.panellist']?.props?.id !== 'dsh-rss-reader') throw new Error('sidebar registration wrong');
 console.log('bundle: descriptors', mounted[0].descriptors.length, '| sidebar id', registrations['sidebar.panellist'].props.id, '| order', registrations['sidebar.panellist'].props.order);
 
 const ARTICLES = [
-  { key: 'qiaomu:1', channelKey: 'qiaomu:blog', channelName: "Simon Willison's Weblog", title: 'The Strangest Idea in the World', titleZh: '研究加速：OpenAI 内部视角', publishedAt: '2026-09-07T10:00:00.000Z', read: false, favorite: false, summary: 'OpenAI 今天发布了《Research acceleration》…', image: undefined },
-  { key: 'qiaomu:2', channelKey: 'qiaomu:blog', channelName: 'Gary Marcus', title: 'Typewriter interview', publishedAt: '2026-09-06T10:00:00.000Z', read: true, favorite: true, summary: '几个钟头前，黄仁勋公开宣布…', image: 'https://example.org/x.png' },
+  { key: 'feed:1', channelKey: 'feed:abc', channelName: "Simon Willison's Weblog", title: 'The Strangest Idea in the World', titleZh: '研究加速：OpenAI 内部视角', publishedAt: '2026-09-07T10:00:00.000Z', read: false, favorite: false, summary: 'OpenAI 今天发布了《Research acceleration》…', image: undefined },
+  { key: 'feed:2', channelKey: 'feed:abc', channelName: 'Gary Marcus', title: 'Typewriter interview', publishedAt: '2026-09-06T10:00:00.000Z', read: true, favorite: true, summary: '几个钟头前，黄仁勋公开宣布…', image: 'https://example.org/x.png' },
 ];
 
 const apiCalls = [];
 const apiArgs = [];
-let collectionEnabled = false;
-let collectionVerified = false;
-const collectionJobs = [];
 let generatedOnce = false;
 let delayNextArticle = false;
 let unblockArticle;
@@ -90,36 +87,25 @@ const api = new Proxy({}, {
   get(_target, name) {
     return (...args) => {
       apiCalls.push(name); apiArgs.push({ name, args });
-      if (name === 'getCollectionSettings') return Promise.resolve({ enabled:collectionEnabled, verified:collectionVerified });
-      if (name === 'configureCollection') { if (args[0].invite === 'invalid-test') return Promise.reject(new Error('邀请码无效')); collectionEnabled=args[0].enabled; if (args[0].invite) collectionVerified=true; return Promise.resolve({enabled:collectionEnabled,verified:collectionVerified}); }
-      if (name === 'collectionSnapshot') return Promise.resolve({enabled:collectionEnabled,verified:collectionVerified,jobs:collectionJobs,pending:0});
-      if (name === 'listCollectionJobs') return Promise.resolve({jobs:collectionJobs,hasMore:false,nextCursor:''});
-      if (name === 'submitCollection') { collectionJobs.push({id:'qa-job',url:args[0].url,title:'中文收录标题',originalTitle:'English source',createdAt:Date.now(),status:'complete',notified:true});return Promise.resolve(collectionJobs[0]); }
-      if (name === 'acknowledgeCollection') return Promise.resolve({ok:true});
-      if (name === 'openCollectionResult') return Promise.resolve({key:'qiaomu:1'});
       if (name === 'listChannels') return Promise.resolve({ channels: [
-        ...(collectionEnabled ? [{key:'collection',kind:'collection',name:'申请收录',unread:0,total:collectionJobs.length}] : []),
         { key: 'all', kind: 'aggregate', name: '全部订阅', unread: 1, total: 0 },
-        { key: 'qiaomu', kind: 'qiaomu', name: '乔木精选', unread: 1, total: 2 },
-        { key: 'qiaomu:blog', kind: 'qiaomu', name: '乔木博客', unread: 1, total: 2 },
-        { key: 'feeds:all', kind: 'aggregate', name: '我的订阅', unread: 0, total: 0 },
         { key: 'group:AI 与技术', kind: 'aggregate', name: 'AI 与技术', unread: 0, total: 0 },
         { key: 'feed:abc', kind: 'feed', name: '测试源', group: 'AI 与技术', url: 'https://example.org/rss', unread: 0, total: 0 },
         { key: 'feed:featured', kind: 'feed', name: '潮流周刊 · Tw93', url: 'https://weekly.tw93.fun/rss.xml', unread: 0, total: 2 },
       ] });
-      if (name === 'getSettings') return Promise.resolve({ settings: { origin: 'https://rss.qiaomu.ai', defaultVersion: 'original', fontSize: 19, lineHeight: 1.9, textWidth: 36, readingFont: 'serif', readingTheme: 'auto', showImages: true, aiAssist: true } });
-      if (name === 'listSubscriptions') return Promise.resolve({ subscriptions: [{ id: 'abc', name: '测试源', url: 'https://example.org/rss', group: 'AI 与技术' }, { id:'featured', name:'潮流周刊 · Tw93', url:'https://weekly.tw93.fun/rss.xml' }] });
+      if (name === 'getSettings') return Promise.resolve({ settings: { defaultVersion: 'original', fontSize: 19, lineHeight: 1.9, textWidth: 36, readingFont: 'serif', readingTheme: 'auto', showImages: true, aiAssist: true } });
+      if (name === 'listSubscriptions') return Promise.resolve({ subscriptions: [{ id: 'abc', name: '透明创业实验', url: 'https://blog.t9t.io/atom.xml', group: 'AI 与技术' }, { id:'featured', name:'潮流周刊 · Tw93', url:'https://weekly.tw93.fun/rss.xml' }] });
       if (name === 'listEntries') return Promise.resolve(args[0]?.cursor
-        ? { entries: [{ key: 'qiaomu:3', channelName: '乔木博客', title: 'Earlier article', publishedAt: '2026-09-01T10:00:00.000Z', read: true }], hasMore: false }
+        ? { entries: [{ key: 'feed:3', channelName: '测试源', title: 'Earlier article', publishedAt: '2026-09-01T10:00:00.000Z', read: true }], hasMore: false }
         : { entries: ARTICLES, hasMore: true, nextCursor: 'older' });
       if (name === 'getArticle') { const result = {
-        article: name === 'getArticle' && args[0]?.key === 'qiaomu:2'
-          ? { key: 'qiaomu:2', title: ARTICLES[1].title, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', read: true, favorite: true }
-          : { key: 'qiaomu:1', title: ARTICLES[0].title, titleZh: ARTICLES[0].titleZh, channelName: '乔木博客', url: 'https://example.org/a', audio: 'https://example.org/episode.mp3', author: 'Adam', publishedAt: '2026-09-07T10:00:00.000Z', read: false, favorite: false },
+        article: name === 'getArticle' && args[0]?.key === 'feed:2'
+          ? { key: 'feed:2', title: ARTICLES[1].title, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', read: true, favorite: true }
+          : { key: 'feed:1', title: ARTICLES[0].title, titleZh: ARTICLES[0].titleZh, channelName: '测试源', url: 'https://example.org/a', audio: 'https://example.org/episode.mp3', author: 'Adam', publishedAt: '2026-09-07T10:00:00.000Z', read: false, favorite: false },
         html: '<p>Full <strong>body</strong> text</p>',
         versions: {
           translation: generatedOnce ? { available: true, source: 'local', markdown: '# 本地译文标题\n\n本地生成的译文正文' } : { available: false, status: 'missing' },
-          rewrite: { available: true, source: 'qiaomu', markdown: '# 乔木改写标题\n\n改写正文段落' },
+          rewrite: { available: true, source: 'local', markdown: '# AI 改写标题\n\n改写正文段落' },
         },
       }; return delayNextArticle ? new Promise(resolve => { unblockArticle = () => { delayNextArticle = false; resolve(result); }; }) : Promise.resolve(result); }
       if (name === 'generateVersion') { generatedOnce = true; return Promise.resolve({ title: '本地译文标题', markdown: '# 本地译文标题\n\n本地生成的译文正文', source: 'local' }); }
@@ -145,7 +131,7 @@ for (const selector of ['.qrs-root', '.qrs-layout', '.qrs-sidebar', '.qrs-sideba
 }
 if (!container.querySelector('.qrs-welcome')) throw new Error('welcome empty state missing');
 const channelLabel = container.querySelector('.qrs-channel-label')?.textContent;
-if (channelLabel !== '乔木精选') throw new Error(`channel button label wrong: ${channelLabel}`);
+if (channelLabel !== '全部订阅') throw new Error(`channel button label wrong: ${channelLabel}`);
 for (const label of ['全部', '未读', '收藏']) if (!button(label)) throw new Error(`filter pill missing: ${label}`);
 if (!container.querySelector('.qrs-settings-button')) throw new Error('settings icon missing');
 console.log('LAYOUT OK — channel button, filter pills, resize handle, reader, welcome state');
@@ -193,7 +179,7 @@ if (!text().includes('Harness 默认模型生成')) throw new Error('missing-ver
 buttonHas('Harness 默认模型生成').click();
 for (let i = 0; i < 10; i += 1) await tick();
 if (!container.querySelector('.qrs-prose')?.textContent.includes('本地生成的译文正文')) throw new Error('generated translation not rendered');
-console.log('VERSIONS OK — published rewrite, missing prompt, local generation');
+console.log('VERSIONS OK — local rewrite, missing prompt, local generation');
 
 // ---- more menu / reading settings ----------------------------------------
 container.querySelector('.qrs-actions button[aria-label="更多操作"]').click();
@@ -214,7 +200,7 @@ container.querySelector('.qrs-channel').click();
 await tick();
 const picker = container.querySelector('.qrs-channel-picker');
 if (!picker) throw new Error('channel picker missing');
-for (const section of ['聚合', '订阅分组', '乔木频道', '我的订阅源']) if (!picker.textContent.includes(section)) throw new Error(`picker section missing: ${section}`);
+for (const section of ['聚合', '订阅分组', '我的订阅源']) if (!picker.textContent.includes(section)) throw new Error(`picker section missing: ${section}`);
 if (!picker.querySelector('[aria-current="true"]')) throw new Error('current channel not marked in picker');
 const search = picker.querySelector('input[type=search]');
 Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(search, '测试源');
@@ -272,42 +258,16 @@ console.log('NOTELESS HARNESS UI OK');
 // ---- settings dialog (subscriptions + OPML) -------------------------------
 container.querySelector('.qrs-settings-button').click();
 for (let i = 0; i < 4; i += 1) await tick();
-if (!container.querySelector('.qrs-settings-page[aria-label="乔木 RSS 设置"]')) throw new Error('settings dialog missing');
+if (!container.querySelector('.qrs-settings-page[aria-label="DSH RSS Reader 设置"]')) throw new Error('settings dialog missing');
 if (!text().includes('文章外观')) throw new Error('reading settings missing');
 const tabs = container.querySelectorAll('.qrs-settings-tabs button');
-if (tabs.length !== 5) throw new Error('settings navigation incomplete');
-button('实验室', container.querySelector('.qrs-settings-tabs')).click();
-await tick();
-if (!text().includes('公开收录') || !container.querySelector('input[type=password]')) throw new Error('labs disclosure or private invite field missing');
-const lab = container.querySelector('.qrs-lab-settings');
-const switchControl = () => lab.querySelector('input[role=switch]');
-if (!switchControl().disabled || !button('查看申请', lab) || !button('验证并保存', lab).disabled) throw new Error('unverified setup path unclear');
-const inviteInput = lab.querySelector('input[type=password]');
-const enterInvite = async value => {
-  Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(inviteInput, value);
-  inviteInput.dispatchEvent(new dom.window.Event('input', { bubbles: true })); await tick();
-};
-await enterInvite('invalid-test');
-button('验证并保存',lab).click(); await tick();
-if (!lab.querySelector('[role=alert]')?.textContent.includes('邀请码无效') || inviteInput.value !== 'invalid-test' || !switchControl().disabled) throw new Error('failed verification lost draft or enabled feature');
-await enterInvite('valid-test');
-inviteInput.closest('form').dispatchEvent(new dom.window.Event('submit', { bubbles:true, cancelable:true })); await tick();
-if (inviteInput.value || switchControl().disabled || switchControl().checked) throw new Error('verification must save the code without toggling collection');
-switchControl().click(); await tick();
-if (!collectionEnabled || !switchControl().checked) throw new Error('switch must save immediately');
-switchControl().click(); await tick();
-if (collectionEnabled || switchControl().checked) throw new Error('switch must save disabled state immediately');
-button('查看申请',lab).click(); await tick();
-if (container.querySelector('.qrs-settings-page') || !container.querySelector('.qrs-collection-panel')) throw new Error('requests navigation failed');
-container.querySelector('.qrs-collection-heading button').click(); await tick();
-console.log('LAB SETTINGS OK — failed verify preserves draft, Enter verifies, toggle auto-saves, requests navigates');
-
+if (tabs.length !== 4) throw new Error('settings navigation incomplete');
 button('订阅管理', container.querySelector('.qrs-settings-tabs')).click();
 await tick();
 if (!container.querySelector('.qrs-subscriptions[aria-label="管理订阅"]')) throw new Error('subscription manager missing from settings');
 if (container.querySelector('.qrs-subscriptions-toolbar').textContent.includes('获取失败')) throw new Error('failed-fetch filter should not appear without failed subscriptions');
 if (!text().includes('导入 OPML')) throw new Error('OPML import missing from settings');
-container.querySelector('button[aria-label="编辑 测试源"]').click();
+container.querySelector('button[aria-label="编辑 透明创业实验"]').click();
 await tick();
 if (!container.querySelector('.qrs-subscription-editor[aria-modal="true"] input[aria-label="订阅名称"]')) throw new Error('subscription editor must open as a modal');
 container.querySelector('button[aria-label="关闭编辑"]').click();
@@ -327,8 +287,8 @@ container.querySelector('.qrs-subscription-editor button[aria-label="关闭"]').
 await tick();
 button('关于', container.querySelector('.qrs-settings-tabs')).click();
 await tick();
-if (!text().includes('打赏支持') || !container.querySelector('img[alt="向阳乔木打赏二维码"]')) throw new Error('about/support settings missing');
-console.log('SETTINGS OK — reading, subscriptions/OPML, quick prompts, about/support');
+if (!text().includes('开源许可') || !text().includes('GPL-3.0-only')) throw new Error('about/license settings missing');
+console.log('SETTINGS OK — reading, subscriptions/OPML, quick prompts, about/license');
 
 // Discovery keeps filtering and the add action within a compact, scrollable list.
 container.querySelector('.qrs-settings-head button[aria-label="关闭设置"]').click();
@@ -340,34 +300,30 @@ await tick();
 const discover = container.querySelector('.qrs-discover');
 if (!discover?.querySelector('.qrs-discover-results')) throw new Error('discovery list missing');
 if (container.querySelector('.qrs-channel-picker')) throw new Error('channel picker overlaps discovery');
-if (discover.querySelectorAll('.qrs-discover-row').length < 10) throw new Error('too few discovery results');
+if (discover.querySelectorAll('.qrs-discover-row').length < 10) throw new Error('too few independent blog results');
 if (!discover.querySelector('.qrs-discover-row .qrs-discover-add')) throw new Error('feed action is outside its row');
-const featuredTab = [...discover.querySelectorAll('.qrs-discover-categories button')].find((node) => node.textContent === '精选作者');
-featuredTab.click();
-await tick();
-if (discover.querySelectorAll('.qrs-discover-row').length !== 9) throw new Error('featured category did not filter');
-if (discover.querySelector('.qrs-discover-row .qrs-discover-info span')?.textContent.includes('https://')) throw new Error('feed URL is not compact');
-const readSubscribed = discover.querySelector('button[aria-label="阅读 潮流周刊 · Tw93"]');
+if (!discover.textContent.includes('独立博客') || !discover.textContent.includes('MIT')) throw new Error('independent blog attribution missing');
+const readSubscribed = discover.querySelector('button[aria-label="阅读 透明创业实验"]');
 if (!readSubscribed || !readSubscribed.nextElementSibling?.textContent.includes('已订阅')) throw new Error('subscribed feed lacks a reading action');
 readSubscribed.click();
 await tick();
-if (container.querySelector('.qrs-discover') || localStorage.getItem('qrs.channel') !== 'feed:featured') throw new Error('reading a subscribed feed did not switch channels');
+if (container.querySelector('.qrs-discover') || localStorage.getItem('qrs.channel') !== 'feed:abc') throw new Error('reading a subscribed feed did not switch channels');
 container.querySelector('button[aria-label="探索订阅"]').click();
 await tick();
 const reopened = container.querySelector('.qrs-discover');
-const podcastTab = [...reopened.querySelectorAll('.qrs-discover-categories button')].find((node) => node.textContent === '播客');
-if (!podcastTab) throw new Error('podcast discovery category missing');
-podcastTab.click();
+const setValue = (input, value) => { Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new dom.window.Event('input', { bubbles: true })); };
+const urlInput = reopened.querySelector('input[aria-label="RSS 地址"]');
+setValue(urlInput, 'https://custom.example/feed.xml');
 await tick();
-if (!reopened.textContent.includes('73 个结果') || !reopened.querySelector('.qrs-discover-row .qrs-discover-add')) throw new Error('podcast feeds are not available to subscribe');
-const transcriptTab = [...reopened.querySelectorAll('.qrs-discover-categories button')].find((node) => node.textContent === '海外播客原文');
-if (!transcriptTab) throw new Error('transcript discovery category missing');
-transcriptTab.click();
+const addUrlButton = [...reopened.querySelectorAll('button')].find((node) => node.textContent.trim() === '添加');
+if (!addUrlButton) throw new Error('direct RSS URL add button missing');
+addUrlButton.click();
+for (let i = 0; i < 2; i += 1) await tick();
+if (!apiArgs.some((call) => call.name === 'addSubscription' && call.args[0]?.url === 'https://custom.example/feed.xml')) throw new Error('direct RSS URL was not subscribed');
+reopened.querySelector('button[aria-label="关闭探索"]').click();
 await tick();
-if (!reopened.querySelector('input[aria-label="搜索海外播客"]') || !reopened.textContent.includes('获取完整原文')) throw new Error('transcript search is not available');
-console.log('DISCOVERY OK — compact rows, category filtering, inline action');
+console.log('DISCOVERY OK — independent blog list, subscribed read action, direct RSS URL add');
 
-container.querySelector('.qrs-discover .qrs-discover-close')?.click();
 container.querySelectorAll('.qrs-entry')[1].click();
 for (let i = 0; i < 4; i += 1) await tick();
 if (container.querySelector('.qrs-video-frame')?.getAttribute('src') !== 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ') throw new Error('YouTube article link did not render video player');

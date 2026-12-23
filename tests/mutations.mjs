@@ -17,7 +17,7 @@ import { Context } from '@deepseek-ai/cordis';
 
 rmSync('/tmp/qmr-sandbox/home3/storages/qiaomu-rss', { recursive: true, force: true });
 
-const { default: RssService } = await import('qiaomu-rss-dsh');
+const { default: RssService } = await import('dsh-rss-reader');
 
 const registered = [];
 const root = new Context();

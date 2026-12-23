@@ -1,9 +1,5 @@
 /** Smoke tests for the dependency-free host modules. Run: node tests/smoke.mjs */
 import assert from 'node:assert';
-import { normalizeQiaomuEntry } from '../src/host/qiaomu.js';
-const curated = normalizeQiaomuEntry({ id:'episode', sourceId:'latentspace', title:'Episode' }, 'qiaomu');
-assert.equal(curated.channelKey, 'qiaomu:latentspace');
-assert.equal(curated.sourceId, 'latentspace');
 import { parseFeed, parseOpml, buildOpml } from '../src/host/feeds.js';
 import { sanitizeHtml, htmlToText, firstImageUrl } from '../src/host/sanitize.js';
 import { markdownToHtml, htmlToMarkdown } from '../src/host/markdown.js';

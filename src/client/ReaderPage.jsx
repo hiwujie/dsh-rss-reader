@@ -1,9 +1,7 @@
 /**
- * 乔木 RSS reader panel. Layout, class names, and visual parameters mirror the
- * original Obsidian plugin (src/view.ts + styles.css): a compact channel
- * toolbar, inline filter pills, list rows with source/date, title, excerpt and
- * thumbnail, and a sticky reader toolbar with the reading-version select.
- * DSH theme tokens replace Obsidian's variables.
+ * DSH RSS Reader panel: a compact channel toolbar, inline filter pills, list
+ * rows with source/date, title, excerpt and thumbnail, and a sticky reader
+ * toolbar with the reading-version select.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sanitizeHtml } from '../host/sanitize.js';
@@ -15,7 +13,7 @@ import { ChannelPicker, ChannelMark } from './ChannelPicker.jsx';
 import { ReadingAppearance } from './ReadingAppearance.jsx';
 import { AddFeedDialog } from './dialogs.jsx';
 import { SettingsPage } from './SettingsPage.jsx';
-import { resolveReadingVersion, mergeReadingVersion } from './reading-version.js';
+import { resolveReadingVersion } from './reading-version.js';
 import { SubscriptionManager } from './SubscriptionManager.jsx';
 import { Discover } from './Discover.jsx';
 import { VideoPlayer } from './VideoPlayer.jsx';
@@ -23,9 +21,6 @@ import { MediaDock } from './MediaDock.jsx';
 import { quoteRange, selectedPassage } from './selection.js';
 import { AskArticle } from './AskArticle.jsx';
 import { articleAudioUrl, articleVideoEmbed } from '../video.js';
-import { PLATFORMS, platformOf } from '../platform.js';
-import { CollectionPanel } from './CollectionPanel.jsx';
-import { collectionCopy, clickedLink } from './collection-copy.js';
 import { printArticle } from './print-article.js';
 import REFINEMENTS from './refinements.css';
 
@@ -234,7 +229,7 @@ webview.qrs-video-frame{display:flex}
 
 `;
 
-const VERSION_LABELS = { original: '原文', translation: '译文', rewrite: '乔木改写' };
+const VERSION_LABELS = { original: '原文', translation: '译文', rewrite: 'AI 改写' };
 const FALLBACK_READING = { ...READING_DEFAULTS };
 
 let stylesReady = false;
@@ -242,7 +237,7 @@ function ensureStyles() {
   if (stylesReady) return;
   stylesReady = true;
   const style = document.createElement('style');
-  style.dataset.plugin = 'qiaomu-rss-dsh';
+  style.dataset.plugin = 'dsh-rss-reader';
   style.textContent = PANEL_CSS + REFINEMENTS;
   document.head.appendChild(style);
 }
@@ -265,9 +260,12 @@ function formatDate(value) {
 
 export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const [channels, setChannels] = useState([]);
-  const [channel, setChannel] = useState(() => localStorage.getItem('qrs.channel') || 'qiaomu');
+  const [channel, setChannel] = useState(() => {
+    const saved = localStorage.getItem('qrs.channel');
+    if (!saved || saved === 'feeds:all' || saved === 'collection' || saved === 'podscribe' || saved === 'qiaomu' || saved.startsWith('qiaomu:')) return 'all';
+    return saved;
+  });
   const [filter, setFilter] = useState('all');
-  const [platform, setPlatform] = useState('all');
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [page, setPage] = useState({ entries: [], hasMore: false, nextCursor: undefined });
@@ -277,8 +275,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState(undefined);
   const [toast, setToast] = useState(undefined);
-  const [collectionRevision, setCollectionRevision] = useState(0);
-  const [linkMenu, setLinkMenu] = useState(null);
   const [dialog, setDialog] = useState(undefined);
   const [settingsEntry, setSettingsEntry] = useState({ tab:'reading', addPrompt:false });
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -383,33 +379,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     }
   };
 
-  const openCollectionSettings = () => { setSettingsEntry({ tab: 'lab', addPrompt: false }); setDialog('settings'); };
-  const openCollection = async (id) => { const result = await run(api.openCollectionResult({ id })); if (result) await openArticle(result.key, 'rewrite'); };
-  useEffect(() => {
-    let live = true, timer; const delivered = new Set();
-    const update = async () => {
-      try {
-        const snapshot = await api.collectionSnapshot(); if (!live) return;
-        setCollectionRevision(value => value + 1);
-        const completed = snapshot.jobs.filter(job => !job.notified && ['complete', 'failed'].includes(job.status) && !delivered.has(job.id));
-        if (completed.length) {
-          const copy = collectionCopy(); notify(completed.map(job => `${copy[job.status]}：${job.title || job.url}`).join('；'), completed.some(job => job.status === 'failed'));
-          completed.forEach(job => delivered.add(job.id));
-          try { await api.acknowledgeCollection({ ids: completed.map(job => job.id).slice(0, 100) }); } catch { completed.forEach(job => delivered.delete(job.id)); }
-        }
-        if (live && snapshot.enabled && snapshot.pending > 0) timer = setTimeout(update, 15_000);
-      } catch { /* Retry on focus or settings changes; no idle network loop. */ }
-    };
-    const changed = () => { clearTimeout(timer); void loadChannels(); void update(); };
-    void update(); window.addEventListener('qrs-collection-changed', changed); window.addEventListener('focus', changed);
-    return () => { live = false; clearTimeout(timer); window.removeEventListener('qrs-collection-changed', changed); window.removeEventListener('focus', changed); };
-  }, [api]);
-  useEffect(() => { if (!linkMenu) return; const close = event => { if (event.type !== 'keydown' || event.key === 'Escape') setLinkMenu(null); }; window.addEventListener('click', close); window.addEventListener('keydown', close); return () => { window.removeEventListener('click', close); window.removeEventListener('keydown', close); }; }, [linkMenu]);
-  const linkContext = event => {
-    const url = clickedLink(event, event.currentTarget); if (!url) return;
-    event.preventDefault(); setLinkMenu({ url, x: Math.max(8, Math.min(event.clientX, window.innerWidth - 240)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 125)) });
-  };
-
   const applyReading = async (patch) => {
     const next = { ...reading, ...patch };
     setReading(next);
@@ -427,7 +396,11 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
 
   const loadChannels = async () => {
     const data = await run(api.listChannels(), { errorPrefix: '读取频道失败' });
-    if (data) setChannels(data.channels);
+    if (data) {
+      setChannels(data.channels);
+      const active = activeChannelRef.current;
+      if (data.channels.length > 0 && active !== 'all' && !data.channels.some((item) => item.key === active)) setChannel('all');
+    }
     return data?.channels ?? [];
   };
 
@@ -478,7 +451,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
 
   useEffect(() => {
     const entry = channels.find((item) => item.key === channel);
-    if (!entry || channel === 'podscribe' || channel === 'collection' || (entry.total > 0 && (channel === 'all' || channel === 'feeds:all'))) return;
+    if (!entry || (entry.total > 0 && channel === 'all')) return;
     const last = automaticRefresh.current.get(channel) ?? 0;
     if (Date.now() - last < (entry.total > 0 ? 15 * 60_000 : 60_000)) return;
     automaticRefresh.current.set(channel, Date.now());
@@ -504,15 +477,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     if (!data) { setSelected({ error: true, key }); return; }
     const requestedVersion = restoreVersion || reading.defaultVersion;
     setSelected({ ...data, article:{...data.article,read:true}, requestedVersion, active: resolveReadingVersion(requestedVersion, data) });document.querySelector('.qrs-reader')?.scrollTo?.({top:0});
-    // The original (or a locally saved version) is already readable. Each
-    // published version arrives independently, without delaying the other.
-    for (const kind of ['rewrite', 'translation']) {
-      if (data.versions?.[kind]?.available) continue;
-      void api.getArticleVersions(key, kind).then(version => {
-        if (request !== articleRequest.current) return;
-        setSelected(current => mergeReadingVersion(current, key, kind, version));
-      }).catch(() => {}); // A failed optional version must not replace readable content.
-    }
     if (data.article?.read === false) {
       void api.setRead([key], true).catch(e=>notify(e.message,true));
       setPage((previous) => ({ ...previous, entries: previous.entries.map((entry) => (entry.key === key ? { ...entry, read: true } : entry)) }));
@@ -525,12 +489,10 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
 
   const refresh = async (target) => {
     setRefreshing(true);
-    if (target === 'collection') { setCollectionRevision(value => value + 1); setRefreshing(false); return; }
     const outcome = await run(api.refresh(target), { errorPrefix: '刷新失败' });
     setRefreshing(false);
     if (outcome) {
       const bits = [];
-      if (outcome.qiaomu !== undefined) bits.push(`乔木 ${outcome.qiaomu} 篇`);
       if (outcome.feeds !== undefined) bits.push(`订阅源 ${outcome.feeds} 个`);
       notify(bits.length > 0 ? `已刷新：${bits.join('，')}` : '已刷新');
     }
@@ -560,7 +522,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
         active: kind, requestedVersion: kind, versions: { ...current.versions, [kind]: { ...version, available: true } },
       } : {}) };
     });
-    if (version) notify(version.source === 'qiaomu' ? '已载入乔木发布版本' : '已载入 Harness 生成版本');
+    if (version) notify('已载入 Harness 生成版本');
   };
 
   const navigate = (direction) => {
@@ -607,9 +569,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const videoEmbed = audioUrl ? null : articleVideoEmbed(activeArticle?.article);
   const currentChannel = channels.find((item) => item.key === channel);
   const channelNames = useMemo(() => new Map(channels.map((item) => [item.key, item.name])), [channels]);
-  const visibleEntries = useMemo(() => (
-    page.entries.filter((entry) => platform === 'all' || currentChannel?.kind !== 'community' || platformOf(entry.url) === platform)
-  ), [page.entries, platform, currentChannel?.kind]);
+  const visibleEntries = page.entries;
   const listKeys = useMemo(() => visibleEntries.map((entry) => entry.key), [visibleEntries]);
   useEffect(() => {
     listWindow.current.setItems(listKeys);
@@ -643,7 +603,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   }, [activeArticle, active, versions]);
   useEffect(()=>{if(askContext&&activeArticle?.article)setAskContext(previous=>({...previous,key:activeArticle.article.key,title:activeArticle.article.titleZh||activeArticle.article.title,version:active,selection:previous.key===activeArticle.article.key&&previous.version===active?previous.selection:'',quoteId:previous.key===activeArticle.article.key&&previous.version===active?previous.quoteId:undefined}));},[activeArticle?.article?.key,active]);
   const openCompanion=(quote='')=>{if(!activeArticle)return;setFocused(false);setAskContext({key:activeArticle.article.key,title:activeArticle.article.titleZh||activeArticle.article.title,version:active,selection:quote,quoteId:quote?++selectionSerial.current:undefined});};
-  const selectChannel=(key)=>{if(key===channel)return;articleRequest.current++;setAskContext(null);setFocused(false);setSelected(undefined);setPassage(null);setFilter('all');setPlatform('all');setQuery('');setChannel(key);};
+  const selectChannel=(key)=>{if(key===channel)return;articleRequest.current++;setAskContext(null);setFocused(false);setSelected(undefined);setPassage(null);setFilter('all');setQuery('');setChannel(key);};
   const captureSelection=()=>{const found=selectedPassage(proseRef.current);if(found?.quote===passage?.quote)return;setPassage(found);if(found)openCompanion(found.quote);};
   const theme = reading.readingTheme && reading.readingTheme !== 'auto' ? reading.readingTheme : null;
   const THEME_COLORS = { light: ['#ffffff', '#202124'], paper: ['#f5efdf', '#40382e'], sage: ['#e8eee3', '#29382c'], mist: ['#e7edf2', '#293741'], dark: ['#252525', '#dedede'], black: ['#090909', '#cccccc'] };
@@ -662,24 +622,21 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
         <aside className="qrs-sidebar">
           <div className="qrs-sidebar-toolbar">
             <button type="button" className="qrs-channel" aria-haspopup="dialog" aria-expanded={pickerOpen} onClick={openPicker}>
-              <ChannelMark channel={currentChannel ?? { key: 'qiaomu', name: '乔木精选' }} size={26} />
-              <span className="qrs-channel-label">{currentChannel?.name ?? '乔木精选'}</span>
+              <ChannelMark channel={currentChannel ?? { key: 'all', name: '全部订阅' }} size={26} />
+              <span className="qrs-channel-label">{currentChannel?.name ?? '全部订阅'}</span>
               <Icon name="chevron-down" size={13} />
             </button>
             <button type="button" className="qrs-icon" title="探索订阅" aria-label="探索订阅" onClick={() => setDialog('discover')}><Icon name="plus" /></button>
-            {channel !== 'collection' && <button type="button" className="qrs-icon" title="搜索" aria-label="搜索" onClick={() => { setSearchOpen((open) => !open); setTimeout(() => searchInput.current?.focus(), 0); }}><Icon name="search" /></button>}
-            {channel !== 'collection' && <button type="button" className={`qrs-icon${refreshing ? ' is-loading' : ''}`} title="刷新" aria-label="刷新" onClick={() => void refresh(channel)}><Icon name="refresh-cw" /></button>}
+            <button type="button" className="qrs-icon" title="搜索" aria-label="搜索" onClick={() => { setSearchOpen((open) => !open); setTimeout(() => searchInput.current?.focus(), 0); }}><Icon name="search" /></button>
+            <button type="button" className={`qrs-icon${refreshing ? ' is-loading' : ''}`} title="刷新" aria-label="刷新" onClick={() => void refresh(channel)}><Icon name="refresh-cw" /></button>
           </div>
-          {channel !== 'collection' && <div className="qrs-filters" role="group">
+          <div className="qrs-filters" role="group">
             {[['all', '全部'], ['unread', '未读'], ['favorites', '收藏']].map(([value, label]) => (
               <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
             ))}
-            {currentChannel?.kind === 'community' && [['all', '全部'], ...PLATFORMS].map(([value, label]) => (
-              <button key={value} type="button" data-platform={value} aria-pressed={platform === value} onClick={() => setPlatform(value)}>{label}</button>
-            ))}
             <button type="button" className="qrs-settings-button" title="插件设置" aria-label="插件设置" onClick={() => setDialog('settings')}><Icon name="settings" size={17} /></button>
-          </div>}
-          <div className={`qrs-search-box${searchOpen && channel !== 'collection' ? '' : ' is-hidden'}`}>
+          </div>
+          <div className={`qrs-search-box${searchOpen ? '' : ' is-hidden'}`}>
             <input ref={searchInput} type="search" aria-label="搜索文章" placeholder="搜索已加载的文章…" value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setSearchOpen(false); setQuery(''); } }} />
@@ -688,7 +645,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
             {pageError ? pageError : ''}
           </div>
           <div className="qrs-list" ref={listRef} onScroll={scheduleListSync}>
-            {channel === 'collection' ? <CollectionPanel api={api} revision={collectionRevision} onOpen={openCollection} onSettings={openCollectionSettings} notify={notify} /> : <>
             {pageError && <div className="qrs-empty"><button type="button" onClick={() => void loadPage(undefined, true)}>重试</button></div>}
             {!pageError && loading && page.entries.length === 0 && <div className="qrs-empty">正在加载…</div>}
             {!pageError && !loading && page.entries.length === 0 && (
@@ -721,7 +677,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                 {loadingMore ? '加载中…' : '加载更早文章'}
               </button>
             )}
-            </>}
           </div>
         </aside>
         <div className="qrs-resize" role="separator" aria-orientation="vertical" onPointerDown={startDrag}
@@ -742,10 +697,10 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
             <div className="qrs-article-load-error" role="alert"><Icon name="file-check" size={22} /><h2>文章暂时无法打开</h2><p>请重试读取这篇文章。</p><button type="button" onClick={() => void openArticle(selected.key)}>重新加载</button></div>
           ) : !activeArticle ? (
             <div className="qrs-welcome">
-              <div className="qrs-welcome-brand">QIAOMU RSS</div>
-              <h2>在 Harness 里读乔木精选</h2>
+              <div className="qrs-welcome-brand">DSH RSS READER</div>
+              <h2>在 Harness 里读你订阅的文章</h2>
               <p className="qrs-welcome-intro">
-                左侧是频道与文章列表：全部、未读、收藏可切换；点击标题开始阅读，译文与乔木改写随文章提供，缺失时用 Harness 默认模型补全。
+                在「探索订阅」或设置里添加自己的 RSS/Atom 订阅；左侧是频道与文章列表：全部、未读、收藏可切换。点击标题开始阅读，需要中文译文或改写时，用 Harness 默认模型即时生成。
               </p>
               <div className="qrs-welcome-keys">
                 {[['J / K', '上一篇 / 下一篇'], ['[', '专注阅读'], ['/', '搜索文章']].map(([key, label]) => (
@@ -788,7 +743,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                       {activeArticle.article.url && <button type="button" onClick={() => { setMenuOpen(false); window.open(activeArticle.article.url, '_blank', 'noopener,noreferrer'); }}><Icon name="globe" size={15} />打开原文</button>}
                       <button type="button" onClick={() => { setMenuOpen(false); try { printArticle({ title: activeArticle.article.title, url: activeArticle.article.url, version: VERSION_LABELS[active], html: bodyHtml }); } catch (error) { notify(`打印失败：${error?.message ?? String(error)}`, true); } }}><Icon name="file-check" size={15} />打印 / 存为 PDF</button>
                       <button type="button" onClick={() => { setMenuOpen(false); void openArticle(activeArticle.article.key); }}><Icon name="refresh-cw" size={15} />重新加载文章</button>
-                      <button type="button" onClick={() => { setMenuOpen(false); selectChannel('collection'); }}><Icon name="rss" size={15} />{collectionCopy().jobs}</button>
                       <button type="button" onClick={() => { setMenuOpen(false); setDialog('settings'); }}><Icon name="settings" size={15} />插件设置</button>
                       <button type="button" onClick={(event) => { setMenuOpen(false); openPicker(event); }}><Icon name="rss" size={15} />选择频道</button>
                     </div>
@@ -796,7 +750,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                   {appearanceOpen && <ReadingAppearance settings={reading} onChange={applyReading} onClose={() => setAppearanceOpen(false)} />}
                 </div>
               </div>
-              <article className="qrs-article" onContextMenu={linkContext}>
+              <article className="qrs-article">
                 <div className="qrs-article-head">
                   {activeArticle.article.channelName && <span>{activeArticle.article.channelName}</span>}
                   {activeArticle.article.publishedAt && <span>{new Date(activeArticle.article.publishedAt).toLocaleDateString('zh-CN')}</span>}
@@ -808,11 +762,10 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                     ? <a href={activeArticle.article.url} target="_blank" rel="noopener noreferrer">{activeArticle.article.titleZh ?? activeArticle.article.title}</a>
                     : (activeArticle.article.titleZh ?? activeArticle.article.title)}
                 </h1>
-                {activeArticle.article.titleZh && activeArticle.article.titleZh !== activeArticle.article.title && activeArticle.article.key.startsWith('collection:') && <p className="qrs-original-title">{collectionCopy().original}：{activeArticle.article.title}</p>}
                 {audioUrl && <MediaDock key={activeArticle.article.key} episode={{ ...activeArticle.article, audio: audioUrl }} />}
                 {videoEmbed && <VideoPlayer key={videoEmbed} embed={videoEmbed} playerUrl={activeArticle.videoPlayerUrl} />}
                 {bodyHtml
-                  ? <div ref={proseRef} className="qrs-prose" onMouseUp={captureSelection} onKeyUp={captureSelection} dangerouslySetInnerHTML={{ __html: sanitizeHtml(bodyHtml, { baseUrl: activeArticle.article.url, maxLength: activeArticle.article.key.startsWith('podscribe:') ? 2_000_000 : undefined }) }} />
+                  ? <div ref={proseRef} className="qrs-prose" onMouseUp={captureSelection} onKeyUp={captureSelection} dangerouslySetInnerHTML={{ __html: sanitizeHtml(bodyHtml, { baseUrl: activeArticle.article.url }) }} />
                   : (
                     <div className="qrs-missing">
                       这个版本还没有内容。
@@ -845,16 +798,9 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
         <ChannelPicker channels={channels} current={channel} anchor={pickerAnchor} onClose={() => setPickerOpen(false)}
           onSelect={selectChannel} onManage={() => { setPickerOpen(false); setDialog('settings'); }} />
       )}
-      {dialog === 'discover' && <Discover api={api} onClose={() => setDialog(undefined)} onAdded={loadChannels} onRead={(key) => {setDialog(undefined);selectChannel(key);}} onPodcastImported={async (key) => {setDialog(undefined);selectChannel('podscribe');await loadChannels();await openArticle(key);}} />}
+      {dialog === 'discover' && <Discover api={api} onClose={() => setDialog(undefined)} onAdded={loadChannels} onRead={(key) => {setDialog(undefined);selectChannel(key);}} />}
       {dialog === 'add' && <AddFeedDialog api={api} onClose={() => setDialog(undefined)} onDone={async () => { await loadChannels(); await loadPage(undefined, true); }} notify={notify} />}
-      {dialog === 'settings' && <SettingsPage api={api} onCollection={() => { setDialog(undefined); selectChannel('collection'); }} initialTab={settingsEntry.tab} startAddingPrompt={settingsEntry.addPrompt} onClose={() => { setDialog(undefined); setSettingsEntry({ tab:'reading', addPrompt:false }); }} notify={notify} />}
-      {linkMenu && <div className="qrs-menu qrs-link-menu" role="menu" style={{ left: linkMenu.x, top: linkMenu.y }}>
-        <button type="button" role="menuitem" autoFocus onClick={() => { void navigator.clipboard.writeText(linkMenu.url).then(() => notify(collectionCopy().copied)).catch(error => notify(error.message, true)); setLinkMenu(null); }}><Icon name="file-check" size={15} />{collectionCopy().copy}</button>
-        <button type="button" role="menuitem" onClick={() => { const url = linkMenu.url; setLinkMenu(null); void api.getCollectionSettings().then(settings => {
-          if (!settings.enabled || !settings.verified) { openCollectionSettings(); return; }
-          if (window.confirm(collectionCopy().disclosure + '\n\n' + url)) void run(api.submitCollection({ url })).then(result => { if (result) { notify(collectionCopy().submitted); window.dispatchEvent(new Event('qrs-collection-changed')); } });
-        }).catch(error => notify(error.message, true)); }}><Icon name="rss" size={15} />{collectionCopy().request}</button>
-      </div>}
+      {dialog === 'settings' && <SettingsPage api={api} initialTab={settingsEntry.tab} startAddingPrompt={settingsEntry.addPrompt} onClose={() => { setDialog(undefined); setSettingsEntry({ tab:'reading', addPrompt:false }); }} notify={notify} />}
       {toast && <div role="status" aria-live="polite" className={`qrs-toast${toast.isError ? ' is-error' : ''}`}>{toast.message}</div>}
     </div>
   );

@@ -31,7 +31,7 @@ function YouTubePlayer({ embed, playerUrl }) {
     let cancelled = false;
     let acquired;
     let unsubscribe;
-    void bridge.acquire('qiaomu-rss:youtube').then(value => {
+    void bridge.acquire('dsh-rss-reader:youtube').then(value => {
       acquired = value;
       if (cancelled) { void bridge.release(value.lease); return; }
       // Sign-in and other popup actions go to the video in the user's browser.

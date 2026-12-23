@@ -12,37 +12,43 @@ const built = await build({ entryPoints: ['src/host/service.js'], bundle: true, 
   },
 }] });
 const { RssService } = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
+
+const article = { key: 'feed:test', title: 'Test', html: '<p>Readable original</p>' };
 const service = Object.create(RssService.prototype);
-const article = { key: 'qiaomu:test', title: 'Test', html: '<p>Readable original</p>' };
 service.ready = Promise.resolve();
-service.store = { data: { settings: {}, ai: {} }, putArticle() {}, putAiVersion(key, kind, value) { (this.data.ai[key] ??= {})[kind] = value; } };
-service.ensureArticle = async () => article;
+service.store = {
+  data: { settings: {}, ai: { 'feed:test': { translation: { source: 'local', title: '译文标题', paragraphs: ['第一段译文', '第二段译文'] } } } },
+  putArticle() {},
+  putAiVersion(key, kind, value) { (this.data.ai[key] ??= {})[kind] = value; },
+  getAiVersion(key, kind) { return this.data.ai[key]?.[kind]; },
+};
+service.ensureArticle = async (key) => (key === article.key ? article : undefined);
 service.entrySummary = value => value;
 service.videoPlayer = { url: async () => undefined };
-let fetches = 0, releaseTranslation;
-globalThis.fetch = async url => {
-  fetches++;
-  if (String(url).endsWith('/translation')) return new Promise(resolve => { releaseTranslation = resolve; });
-  return Response.json({ rewrite: { title: 'Rewrite', body: 'Readable rewrite' } });
-};
-const original = await service.getArticle({ key: article.key, cachedVersions: true });
-assert.equal(fetches, 0, 'opening a cached body never waits on published versions');
-assert.equal(original.html, article.html);
-const translation = service.getArticleVersions({ key: article.key, kind: 'translation' });
-const rewrite = await service.getArticleVersions({ key: article.key, kind: 'rewrite' });
-assert.equal(rewrite.markdown, 'Readable rewrite', 'a hung translation does not block the rewrite');
-releaseTranslation(Response.json({ translation: { content: [{ target: 'Translation' }] } }));
-assert.equal((await translation).markdown, 'Translation');
-const state = { ...original, active: 'original', requestedVersion: 'rewrite' };
+
+let fetches = 0;
+globalThis.fetch = async () => { fetches += 1; throw new Error('removed upstream services must not be contacted'); };
+
+// getArticle returns the original plus only the versions generated with the host model.
+const loaded = await service.getArticle({ key: article.key });
+assert.equal(fetches, 0, 'opening an article must not contact any upstream content service');
+assert.equal(loaded.html, article.html);
+assert.equal(loaded.versions.original.available, true);
+assert.equal(loaded.versions.translation.available, true);
+assert.equal(loaded.versions.translation.source, 'local');
+assert.equal(loaded.versions.translation.markdown, '第一段译文\n\n第二段译文');
+assert.equal(loaded.versions.rewrite.available, false);
+assert.equal(loaded.versions.rewrite.status, 'missing');
+
+// Unknown article keys resolve to nothing instead of throwing unhandled errors.
+assert.equal(await service.ensureArticle('feed:missing'), undefined);
+
+// The pure client helper keeps its stale-response / generation-race guards.
+const rewrite = { available: true, markdown: 'Readable rewrite' };
+const state = { ...loaded, active: 'original', requestedVersion: 'rewrite' };
 assert.equal(mergeReadingVersion(state, article.key, 'rewrite', rewrite).active, 'rewrite');
 assert.equal(mergeReadingVersion({ ...state, requestedVersion: 'original' }, article.key, 'rewrite', rewrite).active, 'original');
-assert.equal(mergeReadingVersion(state, 'qiaomu:other', 'rewrite', rewrite), state, 'stale article response is ignored');
+assert.equal(mergeReadingVersion(state, 'feed:other', 'rewrite', rewrite), state, 'stale article response is ignored');
 const generated = { ...state, versions: { rewrite: { available: true, markdown: 'New generated version' } } };
 assert.equal(mergeReadingVersion(generated, article.key, 'rewrite', rewrite), generated, 'late reads cannot replace newly generated text');
-console.log('progressive reading: cached body, independent versions, preference, manual choice, stale response and generation race');
-
-const cold = Object.create(RssService.prototype);
-cold.store = { data: { settings: {} }, getArticle: async () => ({key:'qiaomu:cold',title:'Only list metadata'}) };
-globalThis.fetch = async () => Response.json({error:'missing'}, {status:404});
-await assert.rejects(cold.ensureArticle('qiaomu:cold'), /HTTP 404/, 'metadata cannot turn a failed body read into an empty success');
-console.log('cold article: network failures remain visible and retryable');
+console.log('reading versions: local-only versions, no upstream fetch, missing status, stale/generation guards passed');

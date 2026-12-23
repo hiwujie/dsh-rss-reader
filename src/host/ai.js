@@ -1,10 +1,9 @@
 import { readingScopeInstruction } from '../reading-scope.js';
 /**
- * AI 伴读 (reading assist): when the Qiaomu service has no published Chinese
- * translation or rewrite for an article, generate one with the harness's
- * own model selection (`ctx.llm` + `agentDefaultModel`). Results are cached
- * in the plugin data and labeled `source: 'local'` so the reader can
- * distinguish them from Qiaomu-published assets.
+ * AI 伴读 (reading assist): generates Chinese translations and rewrites for
+ * one article with the harness's own model selection (`ctx.llm` +
+ * `agentDefaultModel`). Results are cached in the plugin data and labeled
+ * `source: 'local'`.
  */
 import { createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm';
 import { articleContext } from './article-context.js';
@@ -24,9 +23,9 @@ const REWRITE_PROMPT = `你是一位中文科技写作者,擅长把外文文章�
 /** Resolve the harness's current default model selection. */
 function defaultSelection(ctx) {
   const service = ctx.get('agentDefaultModel');
-  if (!service) throw new Error('qiaomu-rss: no agentDefaultModel service; AI assist is unavailable');
+  if (!service) throw new Error('dsh-rss-reader: no agentDefaultModel service; AI assist is unavailable');
   const selection = service.currentSelection();
-  if (!selection?.provider || !selection?.model) throw new Error('qiaomu-rss: no default model selected; pick a model in settings first');
+  if (!selection?.provider || !selection?.model) throw new Error('dsh-rss-reader: no default model selected; pick a model in settings first');
   return selection;
 }
 
@@ -43,7 +42,7 @@ async function complete(ctx, systemPrompt, userText, signal) {
   let text = '';
   let finished = false;
   for await (const chunk of stream) {
-    if (signal?.aborted) throw new Error('qiaomu-rss: generation aborted');
+    if (signal?.aborted) throw new Error('dsh-rss-reader: generation aborted');
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'block-end' && chunk.block?.type === 'text' && text === '') text = chunk.block.text;
     else if (chunk.type === 'finish') {
@@ -52,15 +51,15 @@ async function complete(ctx, systemPrompt, userText, signal) {
         if (chunk.reason.failure?.code === 'CONTENT_REFUSED') {
           throw new Error('DeepSeek 拒绝处理这篇文章的伴读请求。');
         }
-        throw new Error(`qiaomu-rss: model call failed: ${chunk.reason.failure?.message ?? 'unknown error'}`);
+        throw new Error(`dsh-rss-reader: model call failed: ${chunk.reason.failure?.message ?? 'unknown error'}`);
       }
-      if (chunk.reason?.kind === 'aborted') throw new Error('qiaomu-rss: generation aborted');
+      if (chunk.reason?.kind === 'aborted') throw new Error('dsh-rss-reader: generation aborted');
       break;
     }
   }
-  if (!finished && text === '') throw new Error('qiaomu-rss: model call produced no output');
+  if (!finished && text === '') throw new Error('dsh-rss-reader: model call produced no output');
   const cleaned = text.replace(/^```(?:markdown)?\s*\n?/, '').replace(/\n?```\s*$/, '').trim();
-  if (cleaned === '') throw new Error('qiaomu-rss: model call produced an empty result');
+  if (cleaned === '') throw new Error('dsh-rss-reader: model call produced an empty result');
   return cleaned;
 }
 

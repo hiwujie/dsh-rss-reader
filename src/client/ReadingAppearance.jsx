@@ -45,8 +45,8 @@ export function ReadingControls({ settings, onChange, variant = 'compact' }) {
         </div>
         <div className="qrs-reading-setting">
           <span>默认版本</span>
-          {page ? <div className="qrs-segmented" role="group" aria-label="默认版本">{[['original','原文'],['translation','译文'],['rewrite','乔木改写']].map(([value,label]) => <button key={value} type="button" aria-pressed={settings.defaultVersion === value} onClick={() => set({ defaultVersion:value })}>{label}</button>)}</div> :
-            <select aria-label="默认版本" value={settings.defaultVersion} onChange={(event) => set({ defaultVersion: event.target.value })}><option value="original">原文</option><option value="translation">译文</option><option value="rewrite">乔木改写</option></select>}
+          {page ? <div className="qrs-segmented" role="group" aria-label="默认版本">{[['original','原文'],['translation','译文'],['rewrite','AI 改写']].map(([value,label]) => <button key={value} type="button" aria-pressed={settings.defaultVersion === value} onClick={() => set({ defaultVersion:value })}>{label}</button>)}</div> :
+            <select aria-label="默认版本" value={settings.defaultVersion} onChange={(event) => set({ defaultVersion: event.target.value })}><option value="original">原文</option><option value="translation">译文</option><option value="rewrite">AI 改写</option></select>}
         </div>
         <div className="qrs-reading-setting qrs-reading-setting-check">
           <span>文章图片</span>

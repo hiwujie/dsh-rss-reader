@@ -1,6 +1,6 @@
 /**
  * Minimal tolerant XML parser for RSS 2.x / RSS 1.0 (RDF) / Atom 1.0 feeds.
- * Security posture follows the qiaomu reader: DTD / entity declarations are
+ * Security posture: DTD / entity declarations are
  * rejected outright; the parser never expands custom entities.
  *
  * The parser produces a lightweight tree. Namespace-prefixed tag names are
@@ -13,7 +13,7 @@ const MAX_DEPTH = 128;
 
 export class XmlParseError extends Error {
   constructor(message) {
-    super(`qiaomu-rss: ${message}`);
+    super(`dsh-rss-reader: ${message}`);
     this.name = 'XmlParseError';
   }
 }

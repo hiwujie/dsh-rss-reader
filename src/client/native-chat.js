@@ -26,7 +26,7 @@ export function nativeChatBridge(ctx) {
       const active=scope;
       if (!active.uiWorkspace.workspaces.list.getSnapshot().items.some(w=>w.workspaceId===workspaceId)) throw new Error('请选择工作区');
       const id=sessionId || await active.sessions.create({workspaceId});
-      const reference=active.sessions.retain(id,{source:'qiaomu-rss'});
+      const reference=active.sessions.retain(id,{source:'dsh-rss-reader'});
       try {
         const source=active.uiSession.bindingSource(reference);
         if(typeof source.value.props.inputActions?.setDraft!=='function') throw new Error('当前 Harness 版本不支持原生伴读');

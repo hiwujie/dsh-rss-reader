@@ -17,14 +17,14 @@ function formatEntryLine(entry) {
 }
 
 export const TOOL_NAMES = {
-  listChannels: 'rss_list_channels',
-  listArticles: 'rss_list_articles',
-  readArticle: 'rss_read_article',
-  generateVersion: 'rss_generate_version',
-  searchArticles: 'rss_search_articles',
-  addSubscription: 'rss_add_subscription',
-  removeSubscription: 'rss_remove_subscription',
-  refresh: 'rss_refresh',
+  listChannels: 'dshrss_list_channels',
+  listArticles: 'dshrss_list_articles',
+  readArticle: 'dshrss_read_article',
+  generateVersion: 'dshrss_generate_version',
+  searchArticles: 'dshrss_search_articles',
+  addSubscription: 'dshrss_add_subscription',
+  removeSubscription: 'dshrss_remove_subscription',
+  refresh: 'dshrss_refresh',
 };
 
 /** Build every tool definition; `service` is the live RssService. */
@@ -32,7 +32,7 @@ export function createToolDefinitions(service) {
   return [
     defineTool({
       name: TOOL_NAMES.listChannels,
-      description: 'List RSS channels available in the qiaomu-rss plugin (Qiaomu featured stream, per-source channels, and personal subscriptions) with unread counts.',
+      description: 'List RSS channels available in the DSH RSS Reader plugin (all subscriptions, groups and individual feeds) with unread counts.',
       parameters: {},
       output: {
         schema: { type: 'string' },
@@ -40,16 +40,16 @@ export function createToolDefinitions(service) {
       },
       execute: async () => {
         const { channels } = await service.listChannels();
-        if (channels.length === 0) return 'No channels yet. Add a personal subscription with rss_add_subscription, or refresh the Qiaomu stream with rss_refresh.';
+        if (channels.length === 0) return 'No channels yet. Add a personal subscription with dshrss_add_subscription or refresh with dshrss_refresh.';
         const lines = channels.map((channel) => `- ${channel.key} | ${channel.name}${channel.group ? ` (${channel.group})` : ''} | ${channel.kind} | unread ${channel.unread}/${channel.total}`);
         return `Channels:\n${lines.join('\n')}`;
       },
     }),
     defineTool({
       name: TOOL_NAMES.listArticles,
-      description: 'List recent articles of one channel (or the aggregate stream). Returns article keys suitable for rss_read_article.',
+      description: 'List recent articles of one channel (or the aggregate stream). Returns article keys suitable for dshrss_read_article.',
       parameters: {
-        channel: { type: 'string', description: 'Channel key from rss_list_channels; omit for the aggregate stream.' },
+        channel: { type: 'string', description: 'Channel key from dshrss_list_channels; omit for the aggregate stream.' },
         filter: { type: 'string', description: 'all | unread | favorite' },
         search: { type: 'string', description: 'Case-insensitive title filter.' },
         limit: { type: 'number', description: 'Max entries to return (default 20, cap 50).' },
@@ -65,7 +65,7 @@ export function createToolDefinitions(service) {
           search: args.search,
           limit: Math.min(args.limit ?? 20, 50),
         });
-        if (page.entries.length === 0) return 'No articles matched. Try rss_refresh or a different filter.';
+        if (page.entries.length === 0) return 'No articles matched. Try dshrss_refresh or a different filter.';
         return [`Articles (${page.entries.length}${page.hasMore ? '+, more available' : ''}):`, ...page.entries.map(formatEntryLine)].join('\n');
       },
     }),
@@ -73,7 +73,7 @@ export function createToolDefinitions(service) {
       name: TOOL_NAMES.readArticle,
       description: 'Read one full article. version: original (default), translation (Chinese), or rewrite (Chinese deep rewrite). Missing Chinese versions are reported instead of auto-generated.',
       parameters: {
-        key: { type: 'string', description: 'Article key from rss_list_articles.', required: true },
+        key: { type: 'string', description: 'Article key from dshrss_list_articles.', required: true },
         version: { type: 'string', description: 'original | translation | rewrite' },
       },
       output: {
@@ -87,7 +87,7 @@ export function createToolDefinitions(service) {
         const chosen = versions[wanted];
         if (!chosen) throw new Error('version must be original, translation or rewrite');
         if (wanted !== 'original' && !chosen.available) {
-          return `Version "${wanted}" is not available for this article${chosen.status === 'missing' ? ' (no published asset)' : ` (${chosen.status})`}. Use rss_generate_version to create it with the local model, or read the original.`;
+          return `Version "${wanted}" has not been generated for this article yet. Use dshrss_generate_version to create it with the host model, or read the original.`;
         }
         const body = chosen.content;
         const header = [
@@ -103,9 +103,9 @@ export function createToolDefinitions(service) {
     }),
     defineTool({
       name: TOOL_NAMES.generateVersion,
-      description: 'Generate a missing Chinese version (translation or rewrite) of one article with the harness model. This calls the configured LLM and may take a while.',
+      description: 'Generate a Chinese translation or rewrite of one article with the harness model. This calls the configured LLM and may take a while.',
       parameters: {
-        key: { type: 'string', description: 'Article key from rss_list_articles.', required: true },
+        key: { type: 'string', description: 'Article key from dshrss_list_articles.', required: true },
         kind: { type: 'string', description: 'translation | rewrite', required: true },
       },
       output: {
@@ -171,7 +171,7 @@ export function createToolDefinitions(service) {
     }),
     defineTool({
       name: TOOL_NAMES.refresh,
-      description: 'Refresh feeds now: the Qiaomu stream, one Qiaomu channel, personal feeds (all or one), or everything when channel is omitted.',
+      description: 'Refresh personal feeds now: all subscriptions, one group, one feed, or everything when channel is omitted.',
       parameters: {
         channel: { type: 'string', description: 'Channel key to refresh; omit for everything.' },
       },
@@ -182,7 +182,6 @@ export function createToolDefinitions(service) {
       execute: async (args) => {
         const outcome = await service.refresh({ channel: args.channel });
         const parts = [];
-        if (outcome.qiaomu !== undefined) parts.push(`Qiaomu: ${outcome.qiaomu} entries`);
         if (outcome.feeds !== undefined) parts.push(`Feeds refreshed: ${outcome.feeds}, new/updated entries: ${outcome.entries}`);
         if (outcome.error !== undefined) parts.push(`Error: ${outcome.error}`);
         return `Refresh done. ${parts.join('; ')}`;

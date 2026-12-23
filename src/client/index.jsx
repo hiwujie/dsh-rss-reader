@@ -1,5 +1,5 @@
 /**
- * qiaomu-rss client half: mounts the `rss` Remote namespace and registers the
+ * dsh-rss-reader client half: mounts the `rss` Remote namespace and registers the
  * reading panel (sidebar icon + `main` page). Built into a single
  * `window.__ModuleLoader__` bundle; react / primitives stay external.
  */
@@ -9,8 +9,8 @@ import { shareRequests } from './request-cache.js';
 import { ReaderIcon } from './ReaderPage.jsx';
 import { ReaderPanel } from './ReaderBoundary.jsx';
 
-const PLUGIN_ID = 'qiaomu-rss-dsh';
-export const PANEL_ID = 'qiaomu-rss';
+const PLUGIN_ID = 'dsh-rss-reader';
+export const PANEL_ID = 'dsh-rss-reader';
 
 /** Duck-typed codec stub: the client never parses payloads, it forwards JSON. */
 const codec = () => ({
@@ -39,11 +39,6 @@ const TYPERT_REMOTE = {
     method('listEntries'),
     method('searchArticles'),
     method('getArticle'),
-    method('getArticleVersions'),
-    method('searchPodcastShows'),
-    method('listPodcastEpisodes'),
-    method('importPodcastTranscript'),
-    ...['getCollectionSettings', 'configureCollection', 'submitCollection', 'listCollectionJobs', 'collectionSnapshot', 'acknowledgeCollection', 'openCollectionResult'].map(name => method(name)),
     method('getVersionContent'),
     method('generateVersion'),
     method('refresh'),
@@ -72,7 +67,7 @@ export async function apply(ctx) {
   try {
     await ctx.remote.$mount(TYPERT_REMOTE);
   } catch (error) {
-    ctx.logger?.error?.('qiaomu-rss: failed to mount the rss Remote namespace: %o', error);
+    ctx.logger?.error?.('dsh-rss-reader: failed to mount the rss Remote namespace: %o', error);
     throw error;
   }
 
@@ -82,16 +77,14 @@ export async function apply(ctx) {
 }
 
 const SHARED_READS = new Set([
-  'getCollectionSettings', 'listCollectionJobs', 'collectionSnapshot',
-  'listChannels', 'listEntries', 'getArticle', 'getArticleVersions', 'searchPodcastShows',
-  'listPodcastEpisodes', 'listSubscriptions', 'getSettings',
+  'listChannels', 'listEntries', 'getArticle', 'listSubscriptions', 'getSettings',
 ]);
 
 function registerReader(ctx) {
   const call = async (name, ...args) => {
     const namespace = ctx.remote.rss;
     if (!namespace || typeof namespace[name] !== 'function') {
-      throw new Error('qiaomu-rss 阅读服务未就绪,请稍后重试');
+      throw new Error('dsh-rss-reader 阅读服务未就绪，请稍后重试');
     }
     const result = await namespace[name](...args);
     if (result.ok) return result.value;
@@ -106,16 +99,11 @@ function registerReader(ctx) {
   const api = {
     ...nativeChatBridge(ctx),
     ...shareRequests({
-      ...Object.fromEntries(['getCollectionSettings', 'configureCollection', 'submitCollection', 'listCollectionJobs', 'collectionSnapshot', 'acknowledgeCollection', 'openCollectionResult'].map(name => [name, params => call(name, params)])),
       prepareChat: (params) => call('prepareChat', params),
       setReadingContext: (params) => call('setReadingContext', params),
       listChannels: () => call('listChannels'),
       listEntries: (params) => call('listEntries', params),
-      getArticle: (key) => call('getArticle', { key, cachedVersions: true }),
-      getArticleVersions: (key, kind) => call('getArticleVersions', { key, kind }),
-      searchPodcastShows: (query) => call('searchPodcastShows', { query }),
-      listPodcastEpisodes: (show, page) => call('listPodcastEpisodes', { show, page }),
-      importPodcastTranscript: (show, episode) => call('importPodcastTranscript', { show, episode }),
+      getArticle: (key) => call('getArticle', { key }),
       generateVersion: (key, kind) => call('generateVersion', { key, kind }),
       refresh: (channel) => call('refresh', { channel }),
       addSubscription: (params) => call('addSubscription', params),
@@ -135,14 +123,14 @@ function registerReader(ctx) {
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: PANEL_ID,
-    children: { 'qiaomu-rss.chat': { kind: 'single', scope: 'session' } },
+    children: { 'dsh-rss-reader.chat': { kind: 'single', scope: 'session' } },
     inject: () => ({ api }),
   }, ReaderPanel));
-  ctx.slots.inject('qiaomu-rss.chat', () => ctx.slots.register({ name:'qiaomu-rss.chat' }, NativeConversation));
+  ctx.slots.inject('dsh-rss-reader.chat', () => ctx.slots.register({ name:'dsh-rss-reader.chat' }, NativeConversation));
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
     id: PANEL_ID,
     order: 15,
-    label: '乔木 RSS',
+    label: 'DSH RSS Reader',
   }, ReaderIcon));
 }

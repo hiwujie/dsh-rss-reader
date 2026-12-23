@@ -141,13 +141,13 @@ export function AskArticle({ api, context, onClose, onManagePrompts, onClearSele
     </header>
     <div className="qrs-companion-context">
       <strong>{context.title}</strong>
-      <small>{({ original: '原文', translation: '译文', rewrite: '乔木改写' })[attached === contextKey ? attachedVersion : context.version]}{attached === contextKey && attachedVersion !== context.version ? '可用，当前版本暂缺' : ''} · {context.selection ? copy.background : copy.article}</small>
+      <small>{({ original: '原文', translation: '译文', rewrite: 'AI 改写' })[attached === contextKey ? attachedVersion : context.version]}{attached === contextKey && attachedVersion !== context.version ? '可用，当前版本暂缺' : ''} · {context.selection ? copy.background : copy.article}</small>
     </div>
     {error && <div className="qrs-companion-error" role="alert"><strong>{error.includes('没有可用正文') ? '暂时无法伴读这篇文章' : '伴读连接未完成'}</strong><p>{error.includes('没有可用正文') ? '这篇文章目前没有可引用的正文。你可以稍后再试，或先阅读其他文章。' : error}</p><button type="button" onClick={() => void start()}>重新连接</button></div>}
     {actionError && <div className="qrs-companion-notice" role="status"><span>{actionError}</span><button type="button" aria-label="关闭提示" onClick={() => setActionError('')}><Icon name="x" size={13} /></button></div>}
     {!chat && !error && <div className="qrs-companion-loading" role="status">{workspaceId ? '正在打开对话…' : '正在连接默认工作区…'}</div>}
     {chat && SessionProvider && <div className="qrs-native-chat" ref={chatRoot}>
-      <SessionProvider session={chat.reference}>{renderSlot('qiaomu-rss.chat', {})}</SessionProvider>
+      <SessionProvider session={chat.reference}>{renderSlot('dsh-rss-reader.chat', {})}</SessionProvider>
       {emptyConversation && attached === contextKey && !error && <div className="qrs-companion-opening" aria-label="开始伴读">
         <div className="qrs-companion-book" aria-hidden="true">
           <svg viewBox="0 0 112 88" fill="none">

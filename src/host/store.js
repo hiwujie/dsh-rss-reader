@@ -5,7 +5,7 @@
  * recent-article cache live in the metadata document; article bodies live in
  * `bodies.json` and are only read once an article is actually opened.
  */
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths';
 import { BodyStore } from './body-store.js';
@@ -13,24 +13,25 @@ import { BodyStore } from './body-store.js';
 const MAX_ARTICLE_BODIES = 300;
 const MAX_READ_IDS = 5_000;
 
+export const STORAGE_NAME = 'dsh-rss-reader';
+const LEGACY_STORAGE_NAME = 'qiaomu-rss';
+
+export function dataDir() {
+  return join(resolveDshHome(), 'storages', STORAGE_NAME);
+}
+
 export function dataFilePath() {
-  return join(resolveDshHome(), 'storages', 'qiaomu-rss', 'data.json');
+  return join(dataDir(), 'data.json');
 }
 
 function defaults() {
   return {
-    version: 1,
+    version: 2,
     settings: {
-      origin: 'https://rss.qiaomu.ai',
       aiAssist: true,
       showImages: true,
     },
     subscriptions: [],
-    qiaomuSources: { fetchedAt: undefined, sources: [] },
-    qiaomuStream: { fetchedAt: undefined, entries: [] },
-    qiaomuChannels: {},
-    podcastEntries: [],
-    collection: { enabled: false, accounts: {}, jobs: [] },
     articles: {},
     favorites: {},
     read: {},
@@ -39,6 +40,25 @@ function defaults() {
     annotations: [],
     companionContexts: {},
   };
+}
+
+/**
+ * Drop settings, cached entries and versions that belonged to the removed
+ * upstream services. Personal subscriptions, read state, favorites and
+ * locally generated versions are kept.
+ */
+export function pruneLegacyServiceData(data) {
+  if (data.settings) delete data.settings.origin;
+  for (const field of ['qiaomuSources', 'qiaomuStream', 'qiaomuChannels', 'podcastEntries', 'collection']) delete data[field];
+  const removedKey = (key) => typeof key === 'string' && (key.startsWith('qiaomu:') || key.startsWith('podscribe:') || key.startsWith('collection:'));
+  for (const field of ['articles', 'favorites', 'read', 'ai']) {
+    if (data[field] && typeof data[field] === 'object') {
+      for (const key of Object.keys(data[field])) if (removedKey(key)) delete data[field][key];
+    }
+  }
+  if (Array.isArray(data.recent)) data.recent = data.recent.filter((key) => !removedKey(key));
+  if (Array.isArray(data.annotations)) data.annotations = data.annotations.filter((item) => !removedKey(item?.key));
+  return data;
 }
 
 export class RssStore {
@@ -52,15 +72,46 @@ export class RssStore {
     this.saving = Promise.resolve();
   }
 
+  /** Copy a legacy storage directory once; the old files are never removed. */
+  async migrateLegacyStorage() {
+    try {
+      await access(this.path);
+      return;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') return;
+    }
+    const legacyDir = join(dirname(dirname(this.path)), LEGACY_STORAGE_NAME);
+    const legacyDataPath = join(legacyDir, 'data.json');
+    try {
+      await access(legacyDataPath);
+    } catch {
+      return;
+    }
+    try {
+      await mkdir(dirname(this.path), { recursive: true });
+      await copyFile(legacyDataPath, this.path);
+      try {
+        await copyFile(join(legacyDir, 'bodies.json'), join(dirname(this.path), 'bodies.json'));
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error;
+      }
+      this.logger?.info?.('dsh-rss-reader: copied legacy reader data into the new storage directory');
+    } catch (error) {
+      this.logger?.warn?.('dsh-rss-reader: legacy data migration failed: %s', String(error));
+    }
+  }
+
   async load() {
+    await this.migrateLegacyStorage();
     try {
       const raw = await readFile(this.path, 'utf8');
       const parsed = JSON.parse(raw);
       this.data = { ...defaults(), ...parsed };
       this.data.settings = { ...defaults().settings, ...(parsed.settings ?? {}) };
+      pruneLegacyServiceData(this.data);
     } catch (error) {
       if (error?.code !== 'ENOENT') {
-        throw new Error('qiaomu-rss: cannot read saved data; refusing to overwrite it', { cause: error });
+        throw new Error('dsh-rss-reader: cannot read saved data; refusing to overwrite it', { cause: error });
       }
       this.data = defaults();
     }
@@ -109,7 +160,7 @@ export class RssStore {
         await writeFile(temp, JSON.stringify(this.data), { encoding: 'utf8', mode: 0o600 });
         await rename(temp, this.path);
       } catch (error) {
-        this.logger?.warn?.('qiaomu-rss: failed to save data: %s', String(error));
+        this.logger?.warn?.('dsh-rss-reader: failed to save data: %s', String(error));
         throw error;
       }
     });

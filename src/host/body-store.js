@@ -44,7 +44,7 @@ export class BodyStore {
         })
         .catch((error) => {
           if (error?.code !== 'ENOENT') {
-            throw new Error('qiaomu-rss: cannot read saved bodies; refusing to overwrite them', { cause: error });
+            throw new Error('dsh-rss-reader: cannot read saved bodies; refusing to overwrite them', { cause: error });
           }
           this.loaded = true;
           return this.bodies;

@@ -49,11 +49,6 @@ export function validateSettings(patch = {}) {
   for (const [key, value] of Object.entries(patch)) {
     if (['aiAssist', 'showImages'].includes(key)) {
       if (typeof value !== 'boolean') throw new Error(`${key} 必须是布尔值`);
-    } else if (key === 'origin') {
-      const url = new URL(value);
-      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('服务地址必须是无凭证的 HTTPS 地址');
-      result.origin = url.href.replace(/\/$/, '');
-      continue;
     } else if (key === 'readingTheme') {
       if (!Object.hasOwn(THEMES, value)) throw new Error('无效阅读主题');
     } else if (key === 'readingFont') {

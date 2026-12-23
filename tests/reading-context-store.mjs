@@ -29,6 +29,6 @@ assert.equal(contribution.interpolate,false);
 await service.store.dispose();
 const root2=new Context();root2.reflect.provide('tools',{register(){}});const next=new Service(root2);await next.ready;
 assert.match(next.store.data.companionContexts['test-session'].text,/Article text/);
-next.store.data.read.test=true;next.store.data.favorites.test={};next.store.data.qiaomuStream.entries=[{key:'test',title:'Article'},{key:'other',title:'Other'}];
-assert.equal((await next.listEntries({channel:'qiaomu',filter:'favorites'})).entries.length,1);
+next.store.data.read.test=true;next.store.data.favorites.test={};next.store.data.subscriptions=[{id:'feed:sample',name:'Sample',url:'https://example.org/rss',entries:[{key:'test',title:'Article'},{key:'other',title:'Other'}]}];
+assert.equal((await next.listEntries({channel:'all',filter:'favorites'})).entries.length,1);
 await next.store.dispose();console.log('Reading context: active-session scope, persistence, favorites filter passed');

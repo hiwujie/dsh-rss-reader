@@ -1,4 +1,4 @@
-# qiaomu-rss · 宿主插件行(bundle patch,由 dsh.profile.bundles 自动应用)
+# dsh-rss-reader · host plugin row (bundle patch, applied automatically from dsh.profile.bundles)
 - insert:
-    - id: qiaomu-rss
-      name: 'qiaomu-rss-dsh'
+    - id: dsh-rss-reader
+      name: 'dsh-rss-reader'

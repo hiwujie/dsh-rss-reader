@@ -21,9 +21,9 @@ const api = {
 const shared = shareRequests(api);
 
 const [first, second, third] = await Promise.all([
-  shared.listEntries({ channel: 'qiaomu' }),
-  shared.listEntries({ channel: 'qiaomu' }),
-  shared.listEntries({ channel: 'qiaomu' }),
+  shared.listEntries({ channel: 'all' }),
+  shared.listEntries({ channel: 'all' }),
+  shared.listEntries({ channel: 'all' }),
 ]);
 assert.equal(calls, 1, 'identical concurrent calls must share one request');
 assert.equal(first, second);
@@ -34,7 +34,7 @@ await shared.listEntries({ channel: 'feeds:all' });
 assert.equal(calls, 2);
 
 // After settling the shared entry is gone: the next call is a fresh request.
-await shared.listEntries({ channel: 'qiaomu' });
+await shared.listEntries({ channel: 'all' });
 assert.equal(calls, 3);
 
 // A rejected shared promise rejects every waiter and leaves nothing cached.

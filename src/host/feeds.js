@@ -154,7 +154,7 @@ export function parseFeed(xmlText, feedUrl) {
     description = subtitle ? textOf(subtitle).trim() || undefined : undefined;
     items = findAll(atomFeed, 'entry');
   } else {
-    throw new Error('qiaomu-rss: feed contains no channel/entry records');
+    throw new Error('dsh-rss-reader: feed contains no channel/entry records');
   }
 
   const entries = [];
@@ -216,7 +216,7 @@ export function buildOpml(subscriptions) {
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<opml version="2.0">',
-    '  <head><title>qiaomu-rss subscriptions</title></head>',
+    '  <head><title>dsh-rss-reader subscriptions</title></head>',
     '  <body>',
   ];
   const groups = new Map();

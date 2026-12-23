@@ -1,0 +1,34 @@
+DSH RSS Reader
+==============
+
+This project is a modified version of qiaomu-rss-dsh 0.9.10
+(https://github.com/joeseesun/qiaomu-rss-dsh), Copyright (C) its authors.
+The original work is licensed under the GNU General Public License v3.0
+(GPL-3.0-only); the full license text is in LICENSE.
+
+Modifications by the DSH RSS Reader maintainers, dated 2026-12-23:
+
+- Renamed the package, plugin id, panel id, conversation slot, agent tool
+  prefix (dshrss_*) and storage directory to DSH RSS Reader.
+- Removed integration with the Qiaomu hosted services, including the
+  featured-channel client, published translation/rewrite versions, the
+  Podscribe podcast catalog, and the link-collection lab.
+- Removed the Qiaomu service-address setting, donation/WeChat QR images and
+  related about-page links, and the podcast recommendation catalog.
+- Kept the bundled independent-blog catalog (src/data/independent-blogs.json)
+  from chinese-independent-blogs, distributed under the MIT license; see
+  vendor/chinese-independent-blogs/LICENSE.
+- Added a one-time migration that copies existing data from the legacy
+  storages/qiaomu-rss directory to storages/dsh-rss-reader without deleting
+  the original.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+Corresponding source for released builds is available from the project
+repository (https://github.com/hiwujie/dsh-rss-reader) at the matching tag.

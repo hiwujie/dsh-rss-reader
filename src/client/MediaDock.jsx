@@ -7,7 +7,7 @@ export function MediaDock({ episode }) {
     setError('');
     if (!episode || !navigator.mediaSession) return;
     const session = navigator.mediaSession;
-    if (typeof MediaMetadata !== 'undefined') session.metadata = new MediaMetadata({ title: episode.titleZh || episode.title, artist: episode.author || episode.channelName || '乔木 RSS' });
+    if (typeof MediaMetadata !== 'undefined') session.metadata = new MediaMetadata({ title: episode.titleZh || episode.title, artist: episode.author || episode.channelName || 'DSH RSS Reader' });
     const handlers = {
       play: () => { void audio.current?.play().catch(() => setError('播放失败，请重试或打开原文')); },
       pause: () => audio.current?.pause(),

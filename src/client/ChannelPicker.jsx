@@ -1,22 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Layers3, Sparkles, Rss, Folder, BookOpen, Podcast, Users } from 'lucide-react';
+import { Layers3, Rss, Folder, BookOpen } from 'lucide-react';
 import { Icon } from './icons.jsx';
 
-/** Split host channels into the same sections the original picker shows. */
+/** Split host channels into aggregate, groups and personal feeds. */
 export function groupChannels(channels) {
-  const sections = { 聚合: [], 订阅分组: [], 乔木频道: [], 读者社区: [], 我的订阅源: [] };
+  const sections = { 聚合: [], 订阅分组: [], 我的订阅源: [] };
   for (const channel of channels) {
-    if (channel.key === 'all' || channel.key === 'qiaomu' || channel.key === 'feeds:all') {
-      const subtitle = channel.key === 'qiaomu' ? '乔木精选的高质量内容'
-        : channel.key === 'feeds:all' ? `${channels.filter((item) => item.kind === 'feed').length} 个个人订阅源`
-          : `${channel.unread} 篇未读`;
-      sections.聚合.push({ ...channel, subtitle });
-    } else if (channel.kind === 'qiaomu') {
-      sections.乔木频道.push({ ...channel, subtitle: `${channel.total} 篇文章`, monogram: channel.name.trim().slice(0, 1) });
-    } else if (channel.kind === 'community') {
-      sections.读者社区.push({ ...channel, subtitle: `${channel.total} 篇文章` });
-    } else if (channel.kind === 'podcast' || channel.kind === 'collection') {
-      sections.聚合.push({ ...channel, subtitle: channel.kind === 'collection' ? `${channel.total} 个申请` : `${channel.total} 期已获取的原文` });
+    if (channel.key === 'all') {
+      sections.聚合.push({ ...channel, subtitle: `${channel.unread} 篇未读` });
     } else if (channel.key.startsWith('group:')) {
       sections.订阅分组.push({ ...channel, subtitle: `${channels.filter((item) => item.group === channel.name).length} 个订阅源` });
     } else {
@@ -28,10 +19,10 @@ export function groupChannels(channels) {
 
 export function ChannelMark({ channel, size = 22 }) {
   const key = channel.key ?? '';
-  const IconType = channel.kind === 'community' ? Users : key === 'all' ? Layers3 : key === 'qiaomu' ? Sparkles : key === 'podscribe' ? Podcast : key === 'feeds:all' || key.startsWith('feed:') ? Rss : key.startsWith('group:') ? Folder : BookOpen;
-  const variant = key === 'qiaomu' ? ' curated' : key === 'all' ? ' all' : '';
+  const IconType = key === 'all' || key === 'feeds:all' ? Layers3 : key === 'feeds:all' || key.startsWith('feed:') ? Rss : key.startsWith('group:') ? Folder : BookOpen;
+  const variant = key === 'all' ? ' all' : '';
   return <span className={`qrs-channel-mark${variant}`} style={{ width:size, height:size, flex:`0 0 ${size}px` }} aria-hidden="true">
-    {channel.monogram && key.startsWith('qiaomu:') ? <span>{channel.monogram}</span> : <IconType size={Math.max(16, Math.round(size*.72))} strokeWidth={1.8} />}
+    <IconType size={Math.max(16, Math.round(size*.72))} strokeWidth={1.8} />
   </span>;
 }
 

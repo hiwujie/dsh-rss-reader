@@ -1,25 +1,22 @@
 /**
- * The `rss` Host service: subscriptions, feed fetching, Qiaomu integration,
- * AI-assisted Chinese versions, persistence, and the Remote face the web
- * reader panel calls. Agents reach the same behavior through the tools.
+ * The `rss` Host service: personal RSS/Atom subscriptions, feed fetching,
+ * AI-assisted Chinese versions generated with the host model, persistence,
+ * and the Remote face the web reader panel calls. Agents reach the same
+ * behavior through the tools.
  */
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol';
 import { RssStore } from './store.js';
 import { READING_DEFAULTS, validateSettings } from '../reading-settings.js';
 import { buildOpml, hashKey, parseFeed, parseOpml } from './feeds.js';
-import { htmlToText, sanitizeHtml } from './sanitize.js';
+import { htmlToText } from './sanitize.js';
 import { chooseReadingContextVersion } from './reading-context-version.js';
 import { readingMaterial, readingScopeInstruction } from '../reading-scope.js';
-import * as qiaomu from './qiaomu.js';
 import { VideoPlayerServer } from './video-player.js';
-import * as podscribe from './podscribe.js';
-import { CollectionManager } from './collection.js';
 import { createGenerationGuard, generateRewrite, generateTranslation } from './ai.js';
 import { createToolDefinitions } from './tools.js';
 
 const REFRESH_WORKERS = 3;
 const FEED_TIMEOUT_MS = 20_000;
-const STREAM_LIMIT = 100;
 
 export class RssService extends TypertRemoteService {
   static inject = ['tools', 'llm', 'agentDefaultModel', 'timer'];
@@ -31,27 +28,18 @@ export class RssService extends TypertRemoteService {
     this.store = new RssStore(ctx.logger);
     this.guard = createGenerationGuard();
     this.videoPlayer = new VideoPlayerServer();
-    this.collection = new CollectionManager(this.store, () => this.origin, {
-      schedule: (fn, delay) => typeof ctx.timeout === 'function' ? ctx.timeout(fn, delay) : (() => { const timer = setTimeout(fn, delay); timer.unref?.(); return () => clearTimeout(timer); })(),
-    });
-    this.ready = this.store.load().then(() => this.collection.wake());
+    this.ready = this.store.load();
     ctx.inject(['systemPrompt'], scope => {
-      scope.systemPrompt.context({name:'qiaomu-rss:reading',order:9500,interpolate:false,text:({agent})=>this.store.data.companionContexts?.[agent?.session?.id]?.text || ''});
+      scope.systemPrompt.context({name:'dsh-rss-reader:reading',order:9500,interpolate:false,text:({agent})=>this.store.data.companionContexts?.[agent?.session?.id]?.text || ''});
     });
     for (const tool of createToolDefinitions(this)) {
       ctx.tools.register(tool);
     }
-    ctx.logger.info('qiaomu-rss: service started');
+    ctx.logger.info('dsh-rss-reader: service started');
     ctx.effect(() => () => {
-      this.collection.dispose();
       void this.videoPlayer.dispose();
       void this.store.dispose().catch(error => ctx.logger.warn(String(error)));
-    }, 'qiaomu-rss: flush store on dispose');
-  }
-
-  get origin() {
-    const origin = this.store.data.settings.origin;
-    return (typeof origin === 'string' && origin.startsWith('https://')) ? origin.replace(/\/+$/, '') : 'https://rss.qiaomu.ai';
+    }, 'dsh-rss-reader: flush store on dispose');
   }
 
   // ------------------------------------------------------------------
@@ -67,37 +55,9 @@ export class RssService extends TypertRemoteService {
       key: 'all',
       kind: 'aggregate',
       name: '全部订阅',
-      unread: countUnread(this.entriesOf('qiaomu').concat(this.entriesOf('feeds:all'))),
+      unread: countUnread(this.entriesOf('all')),
       total: 0,
     });
-    channels.push({
-      key: 'qiaomu',
-      kind: 'qiaomu',
-      name: '乔木精选',
-      unread: countUnread(data.qiaomuStream.entries),
-      total: data.qiaomuStream.entries.length,
-    });
-    for (const source of data.qiaomuSources.sources) {
-      if (source.enabled === false) continue;
-      const cache = data.qiaomuChannels[source.id];
-      channels.push({
-        key: `qiaomu:${source.id}`,
-        // Reader submissions are their own community channel; the site can hide it by disabling the source.
-        kind: source.category === 'community' ? 'community' : 'qiaomu',
-        name: source.name,
-        unread: countUnread(cache?.entries ?? []),
-        total: cache?.entries.length ?? 0,
-      });
-    }
-    channels.push({
-      key: 'feeds:all',
-      kind: 'aggregate',
-      name: '我的订阅',
-      unread: countUnread(this.entriesOf('feeds:all')),
-      total: 0,
-    });
-    if (this.collection.settings().enabled || this.collection.snapshot().jobs.length) channels.push({ key: 'collection', kind: 'collection', name: '我的申请', unread: 0, total: this.collection.snapshot().jobs.length });
-    channels.push({ key: 'podscribe', kind: 'podcast', name: '海外播客原文', unread: countUnread(data.podcastEntries ?? []), total: (data.podcastEntries ?? []).length });
     const groups = new Map();
     for (const sub of data.subscriptions) {
       const key = sub.group ?? '';
@@ -132,12 +92,7 @@ export class RssService extends TypertRemoteService {
   /** Merge the entries behind one channel key (no filtering). */
   entriesOf(channel) {
     const data = this.store.data;
-    if (channel === 'podscribe') return [...(data.podcastEntries ?? [])];
-    if (channel === undefined || channel === 'all' || channel === 'qiaomu') {
-      const stream = data.qiaomuStream.entries;
-      return channel === 'qiaomu' ? [...stream] : [...stream, ...this.entriesOf('feeds:all')];
-    }
-    if (channel === 'feeds:all') {
+    if (channel === undefined || channel === 'all' || channel === 'feeds:all') {
       return data.subscriptions.flatMap((sub) => (sub.entries ?? []).map((entry) => ({ ...entry, channelName: sub.name })));
     }
     if (channel.startsWith('group:')) {
@@ -150,10 +105,6 @@ export class RssService extends TypertRemoteService {
       const sub = this.store.subscriptionById(channel.slice('feed:'.length));
       return sub ? (sub.entries ?? []).map((entry) => ({ ...entry, channelName: sub.name })) : [];
     }
-    if (channel.startsWith('qiaomu:')) {
-      const cache = data.qiaomuChannels[channel.slice('qiaomu:'.length)];
-      return cache ? [...cache.entries] : [];
-    }
     return [];
   }
 
@@ -161,53 +112,22 @@ export class RssService extends TypertRemoteService {
     const { channel, filter, search, cursor, limit } = request ?? {};
     await this.ready;
     const size = Math.min(Math.max(limit ?? 30, 1), 100);
-    let entries = [];
-    let nextCursor;
     const data = this.store.data;
-    let serverOffset;
-    if (typeof channel === 'string' && channel.startsWith('qiaomu:') && !data.qiaomuChannels[channel.slice(7)]) {
-      const sourceId=channel.slice(7);const fetched=await qiaomu.fetchSourceEntries(this.origin,sourceId);
-      data.qiaomuChannels[sourceId]={...fetched,entries:fetched.entries.map(raw=>qiaomu.normalizeQiaomuEntry(raw,channel)),fetchedAt:Date.now()};this.store.touch();
-    }
-    if (typeof cursor === 'string' && cursor.startsWith('srv:')) {
-      const sourceId = channel?.slice('qiaomu:'.length);
-      const cache = sourceId ? data.qiaomuChannels[sourceId] : undefined;
-      if (cache?.hasMore && cache.nextCursor) {
-        try {
-          serverOffset=cache.entries.length;
-          const page = await qiaomu.fetchSourceEntries(this.origin, sourceId, { cursor: cache.nextCursor });
-          cache.entries = mergeEntries(cache.entries, page.entries.map((raw) => qiaomu.normalizeQiaomuEntry(raw, channel)));
-          cache.hasMore = page.hasMore;
-          cache.nextCursor = page.nextCursor;
-          cache.fetchedAt = Date.now();
-          this.store.touch();
-        } catch (error) {
-          throw new Error(`加载更多文章失败：${error.message ?? error}`);
-        }
-      }
-    }
-    entries = this.entriesOf(channel);
+    let entries = this.entriesOf(channel);
     entries.sort(sortByDate);
     if (search && search.trim() !== '') {
       const needle = search.trim().toLowerCase();
       entries = entries.filter((entry) => entry.title.toLowerCase().includes(needle) || entry.titleZh?.toLowerCase().includes(needle));
     }
     if (filter === 'unread') entries = entries.filter((entry) => !data.read[entry.key]);
-    if ((filter === 'favorite' || filter === 'favorites')) entries = entries.filter((entry) => data.favorites[entry.key] !== undefined);
-    const offset = serverOffset ?? (typeof cursor === 'string' && cursor.startsWith('off:') ? Number(cursor.slice(4)) || 0 : 0);
+    if (filter === 'favorite' || filter === 'favorites') entries = entries.filter((entry) => data.favorites[entry.key] !== undefined);
+    const offset = typeof cursor === 'string' && cursor.startsWith('off:') ? Number(cursor.slice(4)) || 0 : 0;
     const page = entries.slice(offset, offset + size);
-    let hasMore = offset + size < entries.length;
-    if (!hasMore && typeof channel === 'string' && channel.startsWith('qiaomu:')) {
-      const cache = data.qiaomuChannels[channel.slice('qiaomu:'.length)];
-      if (cache?.hasMore && cache.nextCursor) nextCursor = `srv:${cache.nextCursor}`;
-      hasMore = nextCursor !== undefined;
-    } else if (hasMore) {
-      nextCursor = `off:${offset + size}`;
-    }
+    const hasMore = offset + size < entries.length;
     return {
       entries: page.map((entry) => this.entrySummary(entry)),
       hasMore,
-      ...(nextCursor !== undefined ? { nextCursor } : {}),
+      ...(hasMore ? { nextCursor: `off:${offset + size}` } : {}),
     };
   }
 
@@ -215,8 +135,8 @@ export class RssService extends TypertRemoteService {
     const data = this.store.data;
     return {
       key: entry.key,
-      channelKey: entry.channelKey ?? (entry.key.startsWith('qiaomu:') ? 'qiaomu' : entry.channelKey),
-      channelName: entry.channelName || data.qiaomuSources.sources.find(source => `qiaomu:${source.id}` === entry.channelKey || source.id === entry.sourceId)?.name,
+      channelKey: entry.channelKey,
+      channelName: entry.channelName,
       title: entry.title,
       titleZh: entry.titleZh,
       author: entry.author,
@@ -259,8 +179,8 @@ export class RssService extends TypertRemoteService {
     const { key } = request ?? {};
     await this.ready;
     const article = await this.ensureArticle(key);
-    if (!article) throw new Error(`qiaomu-rss: unknown article ${key}`);
-    const versions = await this.loadVersions(article, request?.cachedVersions ? 'cached' : 'all');
+    if (!article) throw new Error(`dsh-rss-reader: unknown article ${key}`);
+    const versions = this.loadVersions(article);
     this.store.putArticle(article);
     return {
       article: this.entrySummary(article),
@@ -271,89 +191,9 @@ export class RssService extends TypertRemoteService {
     };
   }
 
-  async getArticleVersions(request) {
-    if (!['translation', 'rewrite'].includes(request?.kind)) throw new Error('无效阅读版本');
-    await this.ready;
-    const article = await this.ensureArticle(request.key);
-    if (!article) throw new Error('文章不存在');
-    return (await this.loadVersions(article, request.kind))[request.kind];
-  }
-
-  async getCollectionSettings() { await this.ready; return this.collection.settings(); }
-  async configureCollection(request) { await this.ready; return this.collection.configure(request); }
-  async submitCollection(request) { await this.ready; return this.collection.submit(request?.url, request?.retryId); }
-  async listCollectionJobs(request) { await this.ready; return this.collection.list(request?.cursor); }
-  async collectionSnapshot() { await this.ready; return this.collection.snapshot(); }
-  async acknowledgeCollection(request) { await this.ready; if (!Array.isArray(request?.ids) || request.ids.length > 100 || request.ids.some(id => typeof id !== 'string')) throw new Error('无效申请'); return this.collection.acknowledge(request.ids); }
-  async openCollectionResult(request) {
-    await this.ready;
-    const job = await this.collection.resolve(request?.id);
-    const raw = await qiaomu.fetchEntry(job.origin, job.entryId);
-    const article = qiaomu.normalizeQiaomuEntry(raw, 'collection');
-    if (!article) throw new Error('收录结果格式无效');
-    // Separate origins in keys and keep the server's Chinese title across article reloads.
-    article.key = `collection:${hashKey(job.origin)}:${job.entryId}`;
-    article.collectionOrigin = job.origin; article.collectionEntryId = job.entryId;
-    article.title = job.originalTitle || article.title; article.titleZh = job.title || article.titleZh;
-    article.html = sanitizeHtml(article.html, { baseUrl: article.url });
-    this.store.putArticle(article); await this.store.flush(); return { key: article.key };
-  }
-
-  async searchPodcastShows(request) {
-    return { shows: await podscribe.searchShows(request?.query) };
-  }
-
-  async listPodcastEpisodes(request) {
-    return { episodes: await podscribe.listEpisodes(request?.show, request?.page ?? 1) };
-  }
-
-  async importPodcastTranscript(request) {
-    await this.ready;
-    const { show, episode } = request ?? {};
-    const key = `podscribe:${show}/${episode}`;
-    const existing = await this.store.getArticle(key);
-    if (existing?.html && existing.truncated !== true) return { key };
-    const result = await podscribe.fetchTranscript(show, episode);
-    const article = podscribe.transcriptArticle(show, episode, result);
-    this.store.putArticle(article);
-    const entries = this.store.data.podcastEntries ??= [];
-    if (!entries.some(item => item.key === key)) entries.unshift({ ...article, html: undefined, transcriptText: undefined });
-    this.store.data.podcastEntries = entries.slice(0, 300);
-    this.store.touch();
-    return { key };
-  }
-
-  /** Resolve the article body, fetching Qiaomu detail when needed. */
+  /** Resolve the article body from the cached feed entry when needed. */
   async ensureArticle(key) {
     const cached = await this.store.getArticle(key);
-    if (key.startsWith('collection:')) {
-      if (cached?.html) return cached;
-      const job = this.collection.state().jobs.find(item => item.status === 'complete' && `collection:${hashKey(item.origin)}:${item.entryId}` === key);
-      if (!job) return cached;
-      const raw = await qiaomu.fetchEntry(job.origin, job.entryId);
-      const article = qiaomu.normalizeQiaomuEntry(raw, 'collection');
-      if (!article) return cached;
-      Object.assign(article, { key, collectionOrigin: job.origin, collectionEntryId: job.entryId, title: job.originalTitle || article.title, titleZh: job.title || article.titleZh });
-      article.html = sanitizeHtml(article.html, { baseUrl: article.url }); this.store.putArticle(article); return article;
-    }
-    if (key.startsWith('qiaomu:')) {
-      if (cached?.html) return cached;
-      const id = key.slice('qiaomu:'.length);
-      try {
-        const raw = await qiaomu.fetchEntry(this.origin, id);
-        const normalized = qiaomu.normalizeQiaomuEntry(raw, 'qiaomu');
-        if (normalized) {
-          normalized.html = sanitizeHtml(normalized.html, { baseUrl: normalized.url });
-          this.store.putArticle(normalized);
-          return await this.store.getArticle(key);
-        }
-      } catch (error) {
-        // List metadata is not a readable body. Surface the network failure so
-        // the reader can retry instead of treating an empty article as loaded.
-        throw error;
-      }
-      return cached;
-    }
     if (key.startsWith('feed:')) {
       if (cached?.html) return cached;
       const entry = this.store.findFeedEntry(key);
@@ -363,68 +203,22 @@ export class RssService extends TypertRemoteService {
       }
       return cached ?? entry;
     }
-    if (key.startsWith('podscribe:')) {
-      if (cached?.html) return cached;
-      const match = /^podscribe:([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(key);
-      if (!match) return cached;
-      await this.importPodcastTranscript({ show: match[1], episode: match[2] });
-      return await this.store.getArticle(key);
-    }
     return cached;
   }
 
-  async loadVersions(article, kind = 'all') {
+  /** Original content plus versions generated with the host model for this article. */
+  loadVersions(article) {
+    const local = this.store.data.ai[article.key];
     const versions = {
       original: { available: true, title: article.title, html: article.html },
       translation: { available: false, status: 'missing' },
       rewrite: { available: false, status: 'missing' },
     };
-    const local = this.store.data.ai[article.key];
     if (local?.translation) {
       versions.translation = { available: true, status: 'ok', source: local.translation.source, title: local.translation.title, markdown: local.translation.markdown ?? local.translation.paragraphs?.join('\n\n') };
     }
     if (local?.rewrite) {
       versions.rewrite = { available: true, status: 'ok', source: local.rewrite.source, title: local.rewrite.title, markdown: local.rewrite.markdown };
-    }
-    if (kind !== 'cached' && (article.key.startsWith('qiaomu:') || article.collectionEntryId)) {
-      const id = article.collectionEntryId || article.key.slice('qiaomu:'.length);
-      const origin = article.collectionOrigin || this.origin;
-      const tasks = [];
-      if (!versions.translation.available && (kind === 'all' || kind === 'translation')) tasks.push((async () => {
-        try {
-          const published = await qiaomu.fetchTranslation(origin, id);
-          if (published.status === 'ok') {
-            const record = {
-              title: article.titleZh ?? article.title,
-              paragraphs: published.paragraphs,
-              source: 'qiaomu',
-              generatedAt: new Date().toISOString(),
-            };
-            this.store.putAiVersion(article.key, 'translation', record);
-            versions.translation = { available: true, status: 'ok', source: 'qiaomu', title: record.title, markdown: record.paragraphs.join('\n\n') };
-          }
-        } catch (error) {
-          versions.translation = { available: false, status: `error: ${error.message}` };
-        }
-      })());
-      if (!versions.rewrite.available && (kind === 'all' || kind === 'rewrite')) tasks.push((async () => {
-        try {
-          const published = await qiaomu.fetchRewrite(origin, id);
-          if (published.status === 'ok') {
-            const record = {
-              title: published.title ?? article.titleZh ?? article.title,
-              markdown: published.markdown,
-              source: 'qiaomu',
-              generatedAt: new Date().toISOString(),
-            };
-            this.store.putAiVersion(article.key, 'rewrite', record);
-            versions.rewrite = { available: true, status: 'ok', source: 'qiaomu', title: record.title, markdown: record.markdown };
-          }
-        } catch (error) {
-          versions.rewrite = { available: false, status: `error: ${error.message}` };
-        }
-      })());
-      await Promise.all(tasks);
     }
     return versions;
   }
@@ -434,8 +228,8 @@ export class RssService extends TypertRemoteService {
     const { key } = request ?? {};
     await this.ready;
     const article = await this.ensureArticle(key);
-    if (!article) throw new Error(`qiaomu-rss: unknown article ${key}`);
-    const versions = await this.loadVersions(article);
+    if (!article) throw new Error(`dsh-rss-reader: unknown article ${key}`);
+    const versions = this.loadVersions(article);
     return {
       original: { available: true, title: article.title, content: article.transcriptText ?? htmlToText(article.html ?? '') },
       translation: {
@@ -486,12 +280,11 @@ export class RssService extends TypertRemoteService {
     await this.ready;
     if (kind !== 'translation' && kind !== 'rewrite') throw new Error('kind must be translation or rewrite');
     const article = await this.ensureArticle(key);
-    if (!article) throw new Error(`qiaomu-rss: unknown article ${key}`);
+    if (!article) throw new Error(`dsh-rss-reader: unknown article ${key}`);
     return this.guard(key, kind, async () => {
-      const versions = await this.loadVersions(article);
+      const versions = this.loadVersions(article);
       if (versions[kind].available) return { ...versions[kind], generatedAt: this.store.getAiVersion(key, kind)?.generatedAt };
-      if (String(versions[kind].status).startsWith('error:')) throw new Error('无法确认乔木版本是否存在，请稍后重试');
-      if (this.store.data.settings.aiAssist === false) throw new Error('AI assist is disabled in qiaomu-rss settings');
+      if (this.store.data.settings.aiAssist === false) throw new Error('AI assist is disabled in dsh-rss-reader settings');
       const generated = kind === 'translation'
         ? await generateTranslation(this.ctx, article)
         : await generateRewrite(this.ctx, article);
@@ -509,10 +302,8 @@ export class RssService extends TypertRemoteService {
     await this.ready;
     const outcome = {};
     try {
-      if (channel === undefined || channel === 'qiaomu' || channel === 'all') {
-        outcome.qiaomu = await this.refreshQiaomu();
-      }
-      if (channel === undefined || channel === 'all' || channel === 'feeds:all' || channel.startsWith('feed:') || channel.startsWith('group:')) {
+      const target = typeof channel === 'string' ? channel : '';
+      if (target === '' || target === 'all' || target === 'feeds:all' || target.startsWith('feed:') || target.startsWith('group:')) {
         const subs = this.selectSubscriptions(channel);
         outcome.feeds = 0;
         outcome.entries = 0;
@@ -521,10 +312,6 @@ export class RssService extends TypertRemoteService {
           outcome.feeds += 1;
           outcome.entries += count;
         });
-      }
-      if (typeof channel === 'string' && channel.startsWith('qiaomu:') && channel !== 'qiaomu') {
-        const sourceId = channel.slice('qiaomu:'.length);
-        outcome.qiaomu = await this.refreshQiaomuChannel(sourceId);
       }
     } catch (error) {
       outcome.error = String(error.message ?? error);
@@ -543,41 +330,6 @@ export class RssService extends TypertRemoteService {
       return subs.filter((sub) => (sub.group ?? '') === wanted);
     }
     return subs;
-  }
-
-  async refreshQiaomu() {
-    const [sources, stream] = await Promise.all([
-      qiaomu.fetchSources(this.origin, { force: true }).catch(() => undefined),
-      qiaomu.fetchStream(this.origin, STREAM_LIMIT),
-    ]);
-    if (sources) this.store.data.qiaomuSources = { fetchedAt: Date.now(), sources };
-    const entries = stream.map((raw) => qiaomu.normalizeQiaomuEntry(raw, 'qiaomu')).filter(Boolean);
-    this.store.data.qiaomuStream = { fetchedAt: Date.now(), entries };
-    for (const source of this.store.data.qiaomuSources.sources ?? []) {
-      const cache = this.store.data.qiaomuChannels[source.id];
-      if (cache === undefined) this.store.data.qiaomuChannels[source.id] = { fetchedAt: 0, entries: [], hasMore: false };
-    }
-    for (const entry of entries) this.store.putArticle(entry);
-    this.store.touch();
-    return entries.length;
-  }
-
-  async refreshQiaomuChannel(sourceId) {
-    const page = await qiaomu.fetchSourceEntries(this.origin, sourceId, { limit: 40 });
-    const source = this.store.data.qiaomuSources.sources.find((candidate) => candidate.id === sourceId);
-    const channelKey = `qiaomu:${sourceId}`;
-    const entries = page.entries.map((raw) => qiaomu.normalizeQiaomuEntry(raw, channelKey)).filter(Boolean);
-    const cache = this.store.data.qiaomuChannels[sourceId] ?? { entries: [], hasMore: false };
-    cache.entries = mergeEntries(cache.entries, entries);
-    cache.hasMore = page.hasMore;
-    cache.nextCursor = page.nextCursor;
-    cache.fetchedAt = Date.now();
-    if (source && !this.store.data.qiaomuSources.sources.some((candidate) => candidate.id === sourceId)) {
-      this.store.data.qiaomuSources.sources.push({ id: sourceId, name: sourceId, enabled: true });
-    }
-    for (const entry of entries) this.store.putArticle(entry);
-    this.store.touch();
-    return cache.entries.length;
   }
 
   async refreshSubscription(sub) {
@@ -776,17 +528,14 @@ export class RssService extends TypertRemoteService {
     return { settings: { ...READING_DEFAULTS, ...this.store.data.settings } };
   }
 
-
 }
 
 // Mark every public method above as Remote-exported.
 {
   const names = [
-    'listChannels', 'listEntries', 'searchArticles', 'getArticle', 'getArticleVersions', 'getVersionContent',
+    'listChannels', 'listEntries', 'searchArticles', 'getArticle', 'getVersionContent',
     'generateVersion', 'refresh', 'listSubscriptions', 'addSubscription',
     'removeSubscription', 'updateSubscription', 'opmlPreview', 'opmlImport', 'opmlExport',
-    'searchPodcastShows', 'listPodcastEpisodes', 'importPodcastTranscript',
-    'getCollectionSettings', 'configureCollection', 'submitCollection', 'listCollectionJobs', 'collectionSnapshot', 'acknowledgeCollection', 'openCollectionResult',
     'setRead', 'setFavorite', 'getSettings', 'saveSettings', 'prepareChat', 'setReadingContext',
   ];
   const prototype = RssService.prototype;

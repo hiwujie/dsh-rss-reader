@@ -40,7 +40,7 @@ await esbuild.build({
 // ---- client ----------------------------------------------------------------
 
 const banner = `window.__ModuleLoader__.load({
-	id: "qiaomu-rss-dsh",
+	id: "dsh-rss-reader",
 	factory: (require) => {
 		var module = { exports: {} };
 		var exports = module.exports;

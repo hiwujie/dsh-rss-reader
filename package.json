@@ -1,7 +1,7 @@
 {
-  "name": "qiaomu-rss-dsh",
-  "description": "Qiaomu RSS reader for dsh: featured + personal feeds, AI translation/rewrite assist, agent tools, and a web reading panel",
-  "version": "0.9.10",
+  "name": "dsh-rss-reader",
+  "description": "DSH RSS Reader for DeepSeek Harness: personal RSS/Atom subscriptions, a reading panel, AI companion, and agent tools",
+  "version": "0.1.0",
   "private": true,
   "license": "GPL-3.0-only",
   "engines": {
@@ -9,19 +9,19 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/joeseesun/qiaomu-rss-dsh.git"
+    "url": "https://github.com/hiwujie/dsh-rss-reader.git"
   },
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
     "rss",
-    "qiaomu",
+    "reader",
     "reading"
   ],
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/collection.mjs && node tests/collection-client.mjs && node tests/smoke.mjs && node tests/article-context.mjs && node tests/reading-scope.mjs && node tests/video.mjs && node tests/platform.mjs && node tests/video-player.mjs && node tests/video-player-client.mjs && node tests/reading-version.mjs && node tests/podscribe.mjs && node tests/render.mjs && node tests/harness-integration.mjs && node tests/companion-draft.mjs && node tests/request-cache.mjs && node tests/list-window.mjs && node tests/body-store.mjs && node tests/catalog-cache.mjs && node tests/network-recovery.mjs && node tests/progressive-loading.mjs",
+    "test": "node tests/smoke.mjs && node tests/article-context.mjs && node tests/reading-scope.mjs && node tests/video.mjs && node tests/platform.mjs && node tests/video-player.mjs && node tests/video-player-client.mjs && node tests/reading-version.mjs && node tests/render.mjs && node tests/harness-integration.mjs && node tests/companion-draft.mjs && node tests/request-cache.mjs && node tests/list-window.mjs && node tests/body-store.mjs && node tests/progressive-loading.mjs",
     "prepack": "npm run build && node scripts/verify-package.mjs",
     "check": "npm run build && npm test && node scripts/verify-package.mjs && node scripts/check-dsh-compat.mjs"
   },
@@ -37,9 +37,10 @@
   },
   "files": [
     "README.md",
+    "NOTICE",
     "vendor",
     "src/data/independent-blogs.json",
-    "src/data/podcast-feeds.json",
+    "icon.svg",
     "cordis.patch.yml",
     "lib"
   ],
@@ -48,8 +49,8 @@
       "patch": "./cordis.patch.yml"
     },
     "meta": {
-      "title": "乔木 RSS · DSH",
-      "description": "乔木 RSS 阅读器:公开聚合流、个人订阅、AI 译文/改写与 Agent 工具"
+      "title": "DSH RSS Reader",
+      "description": "DSH RSS Reader：个人 RSS/Atom 订阅阅读器，支持 OPML、未读/收藏、AI 伴读与 Agent 工具"
     },
     "client": {
       "platform": "web",
@@ -63,12 +64,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.0.5 || 4.1.0 || ~4.2.0",
-    "@deepseek-ai/dsh-agent-default-model": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4",
-    "@deepseek-ai/dsh-home-paths": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4",
-    "@deepseek-ai/dsh-llm": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4",
-    "@deepseek-ai/dsh-tools": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4"
+    "@deepseek-ai/dsh-agent-default-model": "0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.2 || 0.3.0-rc.3 || 0.3.0-rc.4"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -97,8 +93,9 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
-  "homepage": "https://github.com/joeseesun/qiaomu-rss-dsh#readme",
+  "homepage": "https://github.com/hiwujie/dsh-rss-reader#readme",
   "bugs": {
-    "url": "https://github.com/joeseesun/qiaomu-rss-dsh/issues"
-  }
+    "url": "https://github.com/hiwujie/dsh-rss-reader/issues"
+  },
+  "icon": "./icon.svg"
 }
