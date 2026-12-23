@@ -3,8 +3,10 @@ import { build } from 'esbuild';
 import { JSDOM } from 'jsdom';
 import { createRequire } from 'node:module';
 import { rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 const file = new URL('../.cache/video-player-test.cjs', import.meta.url);
-await build({ entryPoints:['src/client/VideoPlayer.jsx'], outfile:file.pathname, bundle:true, jsx:'automatic', platform:'node', format:'cjs', external:['react','react/jsx-runtime'] });
+const outfile = fileURLToPath(file);
+await build({ entryPoints:['src/client/VideoPlayer.jsx'], outfile, bundle:true, jsx:'automatic', platform:'node', format:'cjs', external:['react','react/jsx-runtime'] });
 const dom = new JSDOM('<div id="root"></div>', {url:'http://localhost/'});
 globalThis.window = dom.window; globalThis.document = dom.window.document;
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Mozilla/5.0 Chrome/140.0.0.0 Electron/38.0.0 Safari/537.36'}});
@@ -18,7 +20,7 @@ window.dshDesktop = {browser:{
 const require = createRequire(import.meta.url);
 const React = require('react');
 const {createRoot} = require('react-dom/client');
-const {VideoPlayer} = require(file.pathname);
+const {VideoPlayer} = require(outfile);
 const root = createRoot(document.getElementById('root'));
 const tick = () => new Promise(resolve=>setTimeout(resolve,25));
 try {
@@ -42,4 +44,4 @@ try {
   root.unmount();await tick();
   assert.equal(released,1);assert.equal(unsubscribed,true);
   console.log('Desktop player: actual Chromium UA, external YouTube fallback without in-app login and lease cleanup passed');
-} finally { await rm(file,{force:true}); }
+} finally { await rm(outfile,{force:true}); }

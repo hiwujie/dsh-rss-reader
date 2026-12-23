@@ -2,7 +2,12 @@ import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 const p = JSON.parse(readFileSync('package.json', 'utf8'));
-const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], {encoding:'utf8'}));
+const npmArgs = ['pack', '--dry-run', '--ignore-scripts', '--json'];
+const npmCli = process.env.npm_execpath;
+const packJson = npmCli?.endsWith('.js')
+  ? execFileSync(process.execPath, [npmCli, ...npmArgs], {encoding:'utf8'})
+  : execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', npmArgs, {encoding:'utf8', shell: process.platform === 'win32'});
+const [pack] = JSON.parse(packJson);
 const files = new Set(pack.files.map(f => f.path));
 function check(target) {
   if (typeof target === 'object') return Object.values(target).forEach(check);
