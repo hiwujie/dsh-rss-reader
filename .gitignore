@@ -8,3 +8,6 @@ coverage/
 .cache/
 data.json
 storages/
+
+# Local build artifacts
+*.tgz
