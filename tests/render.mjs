@@ -71,7 +71,8 @@ const fakeCtx = {
 await pluginExports.apply(fakeCtx);
 if (mounted[0].descriptors.length < 20) throw new Error('remote descriptors missing');
 if (registrations['sidebar.panellist']?.props?.id !== 'dsh-rss-reader') throw new Error('sidebar registration wrong');
-console.log('bundle: descriptors', mounted[0].descriptors.length, '| sidebar id', registrations['sidebar.panellist'].props.id, '| order', registrations['sidebar.panellist'].props.order);
+if (registrations['sidebar.panellist']?.props?.label !== 'RSS Reader') throw new Error('sidebar label wrong');
+console.log('bundle: descriptors', mounted[0].descriptors.length, '| sidebar id', registrations['sidebar.panellist'].props.id, '| label', registrations['sidebar.panellist'].props.label, '| order', registrations['sidebar.panellist'].props.order);
 
 const ARTICLES = [
   { key: 'feed:1', channelKey: 'feed:abc', channelName: "Simon Willison's Weblog", title: 'The Strangest Idea in the World', titleZh: '研究加速：OpenAI 内部视角', publishedAt: '2026-09-07T10:00:00.000Z', read: false, favorite: false, summary: 'OpenAI 今天发布了《Research acceleration》…', image: undefined },

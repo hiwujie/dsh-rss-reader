@@ -131,6 +131,6 @@ function registerReader(ctx) {
     name: 'sidebar.panellist',
     id: PANEL_ID,
     order: 15,
-    label: 'DSH RSS Reader',
+    label: 'RSS Reader',
   }, ReaderIcon));
 }
