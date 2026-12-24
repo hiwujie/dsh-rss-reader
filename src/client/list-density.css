@@ -1,0 +1,19 @@
+/* List density for the source tree and the article list. `comfortable` is the
+   default scan size; `compact` restores the previous tighter metrics. Article
+   body typography (reader-typography.css) is intentionally untouched. */
+
+/* ---- subscription tree ---- */
+.qrs-root[data-density='comfortable'] .qrs-source-row { min-height: 40px; padding: 7px 10px; font-size: 14px; }
+.qrs-root[data-density='comfortable'] .qrs-source-row.is-feed { min-height: 38px; }
+.qrs-root[data-density='comfortable'] .qrs-source-count { min-width: 21px; font-size: 12.5px; }
+.qrs-root[data-density='comfortable'] .qrs-source-caption { padding: 16px 9px 6px; font-size: 12px; letter-spacing: .03em; }
+.qrs-root[data-density='comfortable'] .qrs-sources-empty { font-size: 12.5px; }
+
+/* ---- article list ---- */
+.qrs-root[data-density='comfortable'] button.qrs-entry { padding: 17px 14px 18px 17px; }
+.qrs-root[data-density='comfortable'] button.qrs-entry::after { left: 17px; }
+.qrs-root[data-density='comfortable'] .qrs-unread-dot, .qrs-root[data-density='comfortable'] .qrs-read-dot { left: 8px; margin-top: 10px; }
+.qrs-root[data-density='comfortable'] .qrs-entry-meta { font-size: 12.5px; line-height: 17px; }
+.qrs-root[data-density='comfortable'] .qrs-entry-title { margin-top: 6px; }
+.qrs-root[data-density='comfortable'] .qrs-entry h3 { font-size: 16.5px; line-height: 25px; }
+.qrs-root[data-density='comfortable'] .qrs-summary { margin-top: 6px; font-size: 14px; line-height: 21px; }

@@ -81,6 +81,8 @@ const ARTICLES = [
 
 const apiCalls = [];
 const apiArgs = [];
+const readState = new Map(ARTICLES.map((article) => [article.key, article.read]));
+const favoriteState = new Map(ARTICLES.map((article) => [article.key, article.favorite]));
 let generatedOnce = false;
 let delayNextArticle = false;
 let unblockArticle;
@@ -88,13 +90,22 @@ const api = new Proxy({}, {
   get(_target, name) {
     return (...args) => {
       apiCalls.push(name); apiArgs.push({ name, args });
+      if (name === 'setRead') {
+        for (const key of args[0]?.keys ?? []) readState.set(key, args[0]?.read !== false);
+      }
+      if (name === 'setFavorite') favoriteState.set(args[0]?.key, args[0]?.favorite !== false);
+      if (name === 'markAllRead') {
+        const keys = [...readState.keys()].filter((key) => !readState.get(key));
+        for (const key of keys) readState.set(key, true);
+        return Promise.resolve({ ok: true, count: keys.length });
+      }
       if (name === 'listChannels') return Promise.resolve({ channels: [
-        { key: 'all', kind: 'aggregate', name: '全部订阅', unread: 1, total: 0 },
-        { key: 'group:AI 与技术', kind: 'aggregate', name: 'AI 与技术', unread: 0, total: 0 },
-        { key: 'feed:abc', kind: 'feed', name: '测试源', group: 'AI 与技术', url: 'https://example.org/rss', unread: 0, total: 0 },
-        { key: 'feed:featured', kind: 'feed', name: '潮流周刊 · Tw93', url: 'https://weekly.tw93.fun/rss.xml', unread: 0, total: 2 },
+        { key: 'all', kind: 'aggregate', name: '全部订阅', articleCount: ARTICLES.length, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, total: 0 },
+        { key: 'group:AI 与技术', kind: 'aggregate', name: 'AI 与技术', articleCount: ARTICLES.length, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, total: 0 },
+        { key: 'feed:abc', kind: 'feed', name: '测试源', group: 'AI 与技术', url: 'https://example.org/rss', unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, articleCount: ARTICLES.length, total: ARTICLES.length },
+        { key: 'feed:featured', kind: 'feed', name: '潮流周刊 · Tw93', url: 'https://weekly.tw93.fun/rss.xml', iconUrl: 'https://example.org/cover.png', unread: 0, favoriteCount: 0, articleCount: 0, total: 0 },
       ] });
-      if (name === 'getSettings') return Promise.resolve({ settings: { defaultVersion: 'original', fontSize: 19, lineHeight: 1.9, textWidth: 36, readingFont: 'serif', readingTheme: 'auto', showImages: true, aiAssist: true } });
+      if (name === 'getSettings') return Promise.resolve({ settings: { defaultVersion: 'original', fontSize: 19, lineHeight: 1.9, textWidth: 36, readingFont: 'serif', readingTheme: 'auto', showImages: true, aiAssist: true, feedProxyMode: 'inherit', feedProxyUrl: '' } });
       if (name === 'listSubscriptions') return Promise.resolve({ subscriptions: [{ id: 'abc', name: '透明创业实验', url: 'https://blog.t9t.io/atom.xml', group: 'AI 与技术' }, { id:'featured', name:'潮流周刊 · Tw93', url:'https://weekly.tw93.fun/rss.xml' }] });
       if (name === 'listEntries') return Promise.resolve(args[0]?.cursor
         ? { entries: [{ key: 'feed:3', channelName: '测试源', title: 'Earlier article', publishedAt: '2026-09-01T10:00:00.000Z', read: true }], hasMore: false }
@@ -127,15 +138,88 @@ const button = (label, root = container) => [...root.querySelectorAll('button')]
 const buttonHas = (label, root = container) => [...root.querySelectorAll('button')].find((element) => element.textContent.includes(label));
 
 // ---- layout ---------------------------------------------------------------
-for (const selector of ['.qrs-root', '.qrs-layout', '.qrs-sidebar', '.qrs-sidebar-toolbar', '.qrs-channel', '.qrs-filters', '.qrs-list', '.qrs-resize', '.qrs-reader']) {
+for (const selector of ['.qrs-root', '.qrs-workarea', '.qrs-sources', '.qrs-main', '.qrs-topbar', '.qrs-layout', '.qrs-sidebar', '.qrs-channel', '.qrs-filter-tabs', '.qrs-list', '.qrs-resize', '.qrs-reader']) {
   if (!container.querySelector(selector)) throw new Error(`missing layout element ${selector}`);
 }
 if (!container.querySelector('.qrs-welcome')) throw new Error('welcome empty state missing');
 const channelLabel = container.querySelector('.qrs-channel-label')?.textContent;
 if (channelLabel !== '全部订阅') throw new Error(`channel button label wrong: ${channelLabel}`);
-for (const label of ['全部', '未读', '收藏']) if (!button(label)) throw new Error(`filter pill missing: ${label}`);
-if (!container.querySelector('.qrs-settings-button')) throw new Error('settings icon missing');
-console.log('LAYOUT OK — channel button, filter pills, resize handle, reader, welcome state');
+for (const [value, label] of [['all', '全部'], ['unread', '未读'], ['favorites', '收藏']]) {
+  const tab = container.querySelector(`.qrs-filter-tabs button[data-filter="${value}"]`);
+  if (!tab?.textContent.includes(label) || !tab.querySelector('.qrs-filter-count')) throw new Error(`filter tab missing: ${label}`);
+}
+if (container.querySelector('.qrs-filter-tabs [data-filter="all"] .qrs-filter-count').textContent !== '2') throw new Error('all count wrong');
+if (container.querySelector('.qrs-filter-tabs [data-filter="unread"] .qrs-filter-count').textContent !== '1') throw new Error('unread count wrong');
+for (const label of ['添加订阅', '探索订阅', '管理订阅']) if (!container.querySelector(`.qrs-sources-actions button[aria-label="${label}"]`)) throw new Error(`${label} action missing`);
+if (!container.querySelector('.qrs-sources .qrs-source-row.is-active')?.textContent.includes('全部订阅')) throw new Error('all subscription not marked active');
+if (!container.querySelector('.qrs-sources .qrs-source-row .qrs-source-letter')) throw new Error('letter fallback for feed icon missing');
+if (container.querySelector('.qrs-sources .qrs-source-image img')?.getAttribute('src') !== 'https://example.org/cover.png') throw new Error('feed icon missing');
+console.log('LAYOUT OK — persistent sources, topbar counts, resize handle, reader card, welcome state');
+
+// ---- persistent source tree ------------------------------------------------
+const groupDisclosure = container.querySelector('.qrs-source-disclosure');
+if (!groupDisclosure || groupDisclosure.getAttribute('aria-expanded') !== 'true') throw new Error('group should start expanded');
+if (!container.querySelector('.qrs-source-children .qrs-source-row')) throw new Error('grouped feeds missing');
+groupDisclosure.click();
+await tick();
+if (container.querySelector('.qrs-source-disclosure')?.getAttribute('aria-expanded') !== 'false') throw new Error('group did not collapse');
+if (container.querySelector('.qrs-source-children')) throw new Error('collapsed group children still rendered');
+container.querySelector('.qrs-source-disclosure').click();
+await tick();
+if (!container.querySelector('.qrs-source-children')) throw new Error('group did not expand again');
+console.log('SOURCE TREE OK — group disclosure, grouped feeds, active channel, safe icon fallback');
+
+// ---- unread-only source filter --------------------------------------------
+const unreadFilter = container.querySelector('.qrs-sources-actions button[aria-label="只看有更新的 RSS 源"]');
+if (!unreadFilter || unreadFilter.getAttribute('aria-pressed') !== 'false') throw new Error('unread-only source filter missing');
+unreadFilter.click();
+await tick();
+if (unreadFilter.getAttribute('aria-pressed') !== 'true') throw new Error('unread-only source filter did not turn on');
+if (container.querySelectorAll('.qrs-source-row').length !== 3) throw new Error('unread-only filter should keep all, one group and its unread feed');
+if ([...container.querySelectorAll('.qrs-source-row')].some((row) => row.textContent.includes('潮流周刊'))) throw new Error('zero-unread feed visible with filter on');
+unreadFilter.click();
+await tick();
+if (container.querySelector('.qrs-sources').textContent.includes('暂时没有') || container.querySelectorAll('.qrs-source-row').length !== 4) throw new Error('source filter did not restore all feeds');
+console.log('SOURCE FILTER OK — only groups and feeds with unread articles, restorable');
+
+// ---- two or three column preference ---------------------------------------
+const root = container.querySelector('.qrs-root');
+if (root.dataset.columns !== '3' || container.querySelector('.qrs-layout-toggle')?.getAttribute('aria-label') !== '切换为两栏显示') throw new Error('default layout should be three columns');
+container.querySelector('.qrs-layout-toggle').click();
+await tick();
+if (root.dataset.columns !== '2' || !root.classList.contains('qrs-columns-2') || !root.classList.contains('qrs-two-col-list') || !container.querySelector('.qrs-sources') || localStorage.getItem('qrs.columns') !== '2') throw new Error('two-column layout should keep the source tree and start with the article list');
+let sourceResize = container.querySelector('.qrs-source-resize');
+if (root.style.getPropertyValue('--qrs-source-width') !== '288px' || !sourceResize || sourceResize.getAttribute('aria-valuenow') !== '288') throw new Error('two-column source width should default to 288px and have a resize handle');
+if (sourceResize.getAttribute('aria-valuemin') !== '240' || sourceResize.getAttribute('aria-valuemax') !== '400') throw new Error('source resize range wrong');
+sourceResize.dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true, clientX: 288, pointerId: 1 }));
+sourceResize.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true, clientX: 340, pointerId: 1 }));
+await tick();
+if (sourceResize.getAttribute('aria-valuenow') !== '340' || root.style.getPropertyValue('--qrs-source-width') !== '340px') throw new Error('dragging source divider did not resize in real time');
+sourceResize.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true, clientX: 340, pointerId: 1 }));
+await tick();
+if (localStorage.getItem('qrs.sourceWidth') !== '340') throw new Error('source width was not persisted after drag');
+sourceResize.dispatchEvent(new dom.window.MouseEvent('dblclick', { bubbles: true }));
+await tick();
+if (sourceResize.getAttribute('aria-valuenow') !== '288' || localStorage.getItem('qrs.sourceWidth') !== '288') throw new Error('double click did not reset source width');
+sourceResize.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
+await tick();
+if (sourceResize.getAttribute('aria-valuenow') !== '296') throw new Error('keyboard source resize wrong');
+sourceResize.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'End' }));
+await tick();
+if (sourceResize.getAttribute('aria-valuenow') !== '400') throw new Error('source width max not enforced');
+sourceResize.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: 'ArrowRight' }));
+await tick();
+if (sourceResize.getAttribute('aria-valuenow') !== '400') throw new Error('source width exceeded max');
+container.querySelector('.qrs-layout-toggle').click();
+await tick();
+if (root.dataset.columns !== '3' || root.classList.contains('qrs-columns-2') || root.style.getPropertyValue('--qrs-source-width') !== '224px' || container.querySelector('.qrs-source-resize')) throw new Error('three-column layout did not restore or kept two-column resize width');
+container.querySelector('.qrs-layout-toggle').click();
+await tick();
+if (root.style.getPropertyValue('--qrs-source-width') !== '400px') throw new Error('two-column width did not survive switching layouts');
+container.querySelector('.qrs-layout-toggle').click();
+await tick();
+localStorage.setItem('qrs.sourceWidth', '288');
+console.log('COLUMN PREFERENCE OK — two columns keep sources at resizable 288px, three columns stay at 224px');
 
 // ---- list rows ------------------------------------------------------------
 const rows = [...container.querySelectorAll('.qrs-entry')];
@@ -163,10 +247,34 @@ if (!container.querySelector('.qrs-article-head .qrs-mode-chip')) throw new Erro
 const mode = container.querySelector('.qrs-mode-select');
 if (!mode || mode.options.length !== 3) throw new Error('reading-version select missing');
 for (const selector of ['.qrs-reader-toolbar', '.qrs-reader-nav', '.qrs-actions']) if (!container.querySelector(selector)) throw new Error(`missing ${selector}`);
-if (container.querySelectorAll('.qrs-actions .qrs-icon').length !== 4) throw new Error('reader action icons missing');
+if (container.querySelectorAll('.qrs-actions-primary .qrs-icon').length !== 3) throw new Error('primary article actions missing');
+if (!container.querySelector('.qrs-actions-secondary button[aria-label="打开原文"]') || !container.querySelector('.qrs-actions-secondary button[aria-label="更多操作"]')) throw new Error('secondary article actions missing');
+if (!container.querySelector('.qrs-article-card h1') || !container.querySelector('.qrs-article-card .qrs-article-source img, .qrs-article-card .qrs-article-source .qrs-source-letter')) throw new Error('article card hierarchy missing');
+if (container.querySelector('.qrs-article-source .qrs-source-letter')?.textContent !== '测') throw new Error('article source should match the feed by name when channelKey is absent');
 if (!apiCalls.includes('setRead')) throw new Error('opening an unread article did not mark it read');
+if (container.querySelector('.qrs-filter-tabs [data-filter="unread"] .qrs-filter-count')?.textContent !== '0') throw new Error('unread count did not update after opening an article');
 if (container.querySelector('.qrs-article .qrs-article-audio audio')?.getAttribute('src') !== 'https://example.org/episode.mp3') throw new Error('podcast player did not open with article');
-console.log('READER OK — head chip, h1, prose, version select, nav, four reader actions');
+console.log('READER OK — card hierarchy, version chip, prose, split actions, live unread count');
+
+container.querySelector('.qrs-actions-primary button[aria-label="收藏"]').click();
+for (let i = 0; i < 3; i += 1) await tick();
+if (container.querySelector('.qrs-filter-tabs [data-filter="favorites"] .qrs-filter-count')?.textContent !== '2') throw new Error('favorite count did not update');
+
+// ---- mark every unread entry in the current channel ------------------------
+const markAll = container.querySelector('.qrs-mark-all-read');
+if (!markAll || !markAll.disabled) throw new Error('mark-all-read should be disabled when the channel has no unread articles');
+container.querySelector('.qrs-actions-primary button[aria-label="标记已读状态"]').click();
+for (let i = 0; i < 3; i += 1) await tick();
+if (container.querySelector('.qrs-filter-tabs [data-filter="unread"] .qrs-filter-count')?.textContent !== '1') throw new Error('marking the article unread did not enable the action');
+if (container.querySelector('.qrs-mark-all-read').disabled) throw new Error('mark-all-read should enable when unread articles exist');
+container.querySelector('.qrs-mark-all-read').click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (!apiArgs.some((call) => call.name === 'markAllRead' && call.args[0]?.channel === 'all')) throw new Error('mark-all-read did not target the current channel');
+if (container.querySelector('.qrs-filter-tabs [data-filter="unread"] .qrs-filter-count')?.textContent !== '0') throw new Error('mark-all-read count did not refresh');
+if ([...container.querySelectorAll('.qrs-entry')].some((row) => !row.classList.contains('qrs-read'))) throw new Error('visible entries were not marked read');
+if (container.querySelector('.qrs-actions-primary button[aria-label="标记已读状态"]')?.getAttribute('aria-pressed') !== 'true') throw new Error('open article was not marked read by mark-all-read');
+if (!text().includes('已将 1 篇文章标记为已读')) throw new Error('mark-all-read confirmation missing');
+console.log('MARK ALL READ OK — one channel request, refreshed counts, open article and list updated');
 
 // ---- version switching ----------------------------------------------------
 mode.value = 'rewrite';
@@ -181,6 +289,28 @@ buttonHas('Harness 默认模型生成').click();
 for (let i = 0; i < 10; i += 1) await tick();
 if (!container.querySelector('.qrs-prose')?.textContent.includes('本地生成的译文正文')) throw new Error('generated translation not rendered');
 console.log('VERSIONS OK — local rewrite, missing prompt, local generation');
+
+// ---- two columns: sources + one reading flow ------------------------------
+container.querySelector('.qrs-layout-toggle').click();
+await tick();
+if (!root.classList.contains('qrs-two-col-reader') || !container.querySelector('.qrs-sources')) throw new Error('two-column reading should keep sources and show the open article');
+const showArticleList = container.querySelector('.qrs-reader-toolbar button[aria-label="显示文章列表"]');
+if (!showArticleList) throw new Error('two-column reader lacks article-list control');
+showArticleList.click();
+await tick();
+if (!root.classList.contains('qrs-two-col-list') || root.classList.contains('qrs-two-col-reader')) throw new Error('two-column reader did not switch to the article list');
+container.querySelector('.qrs-entry').click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (!root.classList.contains('qrs-two-col-reader')) throw new Error('opening an article in two-column list did not return to the reader');
+container.querySelector('.qrs-filter-tabs [data-filter="unread"]').click();
+await tick();
+if (!root.classList.contains('qrs-two-col-list')) throw new Error('changing the filter in two-column reading should show the article list');
+container.querySelector('.qrs-filter-tabs [data-filter="all"]').click();
+for (let i = 0; i < 3; i += 1) await tick();
+container.querySelector('.qrs-layout-toggle').click();
+await tick();
+if (root.dataset.columns !== '3' || root.classList.contains('qrs-two-col-list')) throw new Error('three-column layout did not restore from two-column reading');
+console.log('TWO-COLUMN READING OK — sources stay, list and article alternate, filters return to list');
 
 // ---- more menu / reading settings ----------------------------------------
 container.querySelector('.qrs-actions button[aria-label="更多操作"]').click();
@@ -257,7 +387,9 @@ for (const label of ['存为 Markdown','阅读笔记','摘录选中文字到工�
 console.log('NOTELESS HARNESS UI OK');
 
 // ---- settings dialog (subscriptions + OPML) -------------------------------
-container.querySelector('.qrs-settings-button').click();
+container.querySelector('.qrs-topbar button[aria-label="订阅与设置"]').click();
+await tick();
+button('插件设置', container.querySelector('.qrs-library-menu')).click();
 for (let i = 0; i < 4; i += 1) await tick();
 if (!container.querySelector('.qrs-settings-page[aria-label="DSH RSS Reader 设置"]')) throw new Error('settings dialog missing');
 if (!text().includes('文章外观')) throw new Error('reading settings missing');
@@ -268,6 +400,27 @@ await tick();
 if (!container.querySelector('.qrs-subscriptions[aria-label="管理订阅"]')) throw new Error('subscription manager missing from settings');
 if (container.querySelector('.qrs-subscriptions-toolbar').textContent.includes('获取失败')) throw new Error('failed-fetch filter should not appear without failed subscriptions');
 if (!text().includes('导入 OPML')) throw new Error('OPML import missing from settings');
+const proxyMode = container.querySelector('select[aria-label="订阅拉取代理"]');
+if (!proxyMode || proxyMode.value !== 'inherit' || proxyMode.options.length !== 4 || ![...proxyMode.options].some(option => option.value === 'system')) throw new Error('subscription proxy setting missing, lacks system mode or does not default to DSH');
+Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'system');
+proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+await tick();
+if (!container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('Windows 当前用户的手动系统代理') || container.querySelector('input[aria-label="订阅代理地址"]')) throw new Error('system proxy guidance missing or shows custom input');
+Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'custom');
+proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+await tick();
+const proxyUrl = container.querySelector('input[aria-label="订阅代理地址"]');
+if (!proxyUrl || !container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('HTTP 端口')) throw new Error('custom proxy input or guidance missing');
+Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(proxyUrl, 'http://127.0.0.1:7897');
+proxyUrl.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'direct');
+proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+await tick();
+if (container.querySelector('input[aria-label="订阅代理地址"]') || !container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('直接连接')) throw new Error('direct proxy guidance missing');
+Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'inherit');
+proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+await tick();
+if (!container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('DSH 不会自动读取系统或浏览器代理')) throw new Error('proxy setting should state DSH environment behavior');
 container.querySelector('button[aria-label="编辑 透明创业实验"]').click();
 await tick();
 if (!container.querySelector('.qrs-subscription-editor[aria-modal="true"] input[aria-label="订阅名称"]')) throw new Error('subscription editor must open as a modal');

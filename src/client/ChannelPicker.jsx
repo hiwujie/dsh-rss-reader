@@ -18,7 +18,20 @@ export function groupChannels(channels) {
 }
 
 export function ChannelMark({ channel, size = 22 }) {
+  const [failed, setFailed] = useState(false);
   const key = channel.key ?? '';
+  if (key.startsWith('feed:') && channel.iconUrl && !failed) {
+    return <span className="qrs-channel-mark qrs-source-image" style={{ width:size, height:size, flex:`0 0 ${size}px` }} aria-hidden="true">
+      <img src={channel.iconUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+    </span>;
+  }
+  if (key.startsWith('feed:')) {
+    let hash = 0;
+    for (const char of channel.name || key) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+    return <span className="qrs-channel-mark qrs-source-letter" style={{ width:size, height:size, flex:`0 0 ${size}px`, '--qrs-source-hue': hash % 360 }} aria-hidden="true">
+      {[...(channel.name || 'R').trim()][0]?.toUpperCase() || 'R'}
+    </span>;
+  }
   const IconType = key === 'all' || key === 'feeds:all' ? Layers3 : key === 'feeds:all' || key.startsWith('feed:') ? Rss : key.startsWith('group:') ? Folder : BookOpen;
   const variant = key === 'all' ? ' all' : '';
   return <span className={`qrs-channel-mark${variant}`} style={{ width:size, height:size, flex:`0 0 ${size}px` }} aria-hidden="true">

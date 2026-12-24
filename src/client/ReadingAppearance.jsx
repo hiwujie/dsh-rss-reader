@@ -1,4 +1,4 @@
-import { FONTS, TEXT_WIDTHS, THEMES, READING_DEFAULTS } from '../reading-settings.js';
+import { DENSITY_OPTIONS, FONTS, TEXT_WIDTHS, THEMES, READING_DEFAULTS } from '../reading-settings.js';
 import { Monitor } from 'lucide-react';
 
 /** Shared controls for the quick popover and the full plugin settings page. */
@@ -37,6 +37,11 @@ export function ReadingControls({ settings, onChange, variant = 'compact' }) {
           <span>版心宽度</span>
           {page ? <div className="qrs-segmented qrs-width-options" role="group" aria-label="版心宽度">{TEXT_WIDTHS.map((width) => <button key={width.value} type="button" aria-pressed={settings.textWidth === width.value} onClick={() => set({ textWidth: width.value })}>{width.value}</button>)}</div> :
             <select aria-label="版心宽度" value={settings.textWidth} onChange={(event) => set({ textWidth: Number(event.target.value) })}>{TEXT_WIDTHS.map((width) => <option key={width.value} value={width.value}>{width.label}</option>)}</select>}
+        </div>
+        <div className="qrs-reading-setting">
+          <span>列表密度</span>
+          {page ? <div className="qrs-segmented" role="group" aria-label="列表密度">{DENSITY_OPTIONS.map(([value, label]) => <button key={value} type="button" aria-pressed={(settings.density ?? 'comfortable') === value} onClick={() => set({ density: value })}>{label}</button>)}</div> :
+            <select aria-label="列表密度" value={settings.density ?? 'comfortable'} onChange={(event) => set({ density: event.target.value })}>{DENSITY_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>}
         </div>
         <div className="qrs-reading-setting qrs-theme-setting">
           <span>阅读主题</span>

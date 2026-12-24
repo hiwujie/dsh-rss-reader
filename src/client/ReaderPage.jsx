@@ -10,6 +10,7 @@ import { READING_DEFAULTS, fontStack } from '../reading-settings.js';
 import { ListWindow } from './list-window.js';
 import { Icon } from './icons.jsx';
 import { ChannelPicker, ChannelMark } from './ChannelPicker.jsx';
+import { SourceNav } from './SourceNav.jsx';
 import { ReadingAppearance } from './ReadingAppearance.jsx';
 import { AddFeedDialog } from './dialogs.jsx';
 import { SettingsPage } from './SettingsPage.jsx';
@@ -23,6 +24,9 @@ import { AskArticle } from './AskArticle.jsx';
 import { articleAudioUrl, articleVideoEmbed } from '../video.js';
 import { printArticle } from './print-article.js';
 import REFINEMENTS from './refinements.css';
+import REDESIGN from './reader-redesign.css';
+import TYPOGRAPHY from './reader-typography.css';
+import DENSITY from './list-density.css';
 
 const PANEL_CSS = `
 .qrs-root{--qrs-bg:var(--dsw-alias-bg-base);--qrs-bg-2:var(--dsw-alias-bg-layer-1);--qrs-fg:var(--dsw-alias-label-primary);--qrs-muted:var(--dsw-alias-label-secondary);--qrs-faint:var(--dsw-alias-label-secondary);--qrs-border:var(--dsw-alias-border-l1);--qrs-border-strong:var(--dsw-alias-border-l2);--qrs-hover:var(--dsw-alias-bg-overlay);--qrs-accent:var(--dsw-alias-brand-primary);--qrs-font-size:19px;--qrs-line-height:1.9;--qrs-article-width:804px;--qrs-list-width:300px;display:flex;flex-direction:column;height:100%;min-width:0;padding:0;color:var(--qrs-fg);background:var(--qrs-bg);outline:none;container-type:inline-size}
@@ -96,18 +100,6 @@ const PANEL_CSS = `
 .qrs-article h1{font-size:clamp(24px,2.5cqw,32px);line-height:1.5;letter-spacing:-.025em;margin:0 0 26px;overflow-wrap:anywhere;font-weight:600;text-wrap:balance;font-family:var(--qrs-font-family)}
 .qrs-article h1 a{color:inherit;text-decoration:none}
 .qrs-article h1 a:hover{text-decoration:underline;text-underline-offset:.15em}
-.qrs-prose{font-family:var(--qrs-font-family);font-size:var(--qrs-font-size);line-height:var(--qrs-line-height);overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
-.qrs-prose p{margin:1.1em 0}
-.qrs-prose h2{margin:1.8em 0 .7em;font-size:1.3em;line-height:1.6}
-.qrs-prose h3{margin:1.6em 0 .6em;font-size:1.12em}
-.qrs-prose img{display:block;max-width:100%;height:auto;border-radius:6px;margin:1.2em 0}
-.qrs-prose pre{overflow:auto;padding:16px;border-radius:6px;background:var(--qrs-bg-2);font-size:13px;line-height:1.6}
-.qrs-prose pre,.qrs-prose code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.qrs-prose blockquote{margin:1.4em 0;padding:16px 20px;border:0;background:var(--qrs-bg-2);border-radius:6px}
-.qrs-prose table{display:block;overflow:auto;border-collapse:collapse;max-width:100%}
-.qrs-prose td,.qrs-prose th{border:1px solid var(--qrs-border);padding:8px}
-.qrs-prose a{color:var(--qrs-accent);text-underline-offset:3px}
-.qrs-root[data-images=false] .qrs-prose img{display:none}
 .qrs-video-frame{display:block;width:100%;aspect-ratio:16/9;min-height:200px;margin:0 0 26px;border:0;border-radius:8px;background:#000}
 /* Electron's internal iframe needs flex layout to fill the webview. */
 webview.qrs-video-frame{display:flex}
@@ -231,6 +223,14 @@ webview.qrs-video-frame{display:flex}
 
 const VERSION_LABELS = { original: '原文', translation: '译文', rewrite: 'AI 改写' };
 const FALLBACK_READING = { ...READING_DEFAULTS };
+const SOURCE_WIDTH_MIN = 240;
+const SOURCE_WIDTH_MAX = 400;
+const SOURCE_WIDTH_DEFAULT = 288;
+
+function initialSourceWidth() {
+  const saved = Number(localStorage.getItem('qrs.sourceWidth'));
+  return Number.isFinite(saved) && saved >= SOURCE_WIDTH_MIN && saved <= SOURCE_WIDTH_MAX ? Math.round(saved) : SOURCE_WIDTH_DEFAULT;
+}
 
 let stylesReady = false;
 function ensureStyles() {
@@ -238,7 +238,7 @@ function ensureStyles() {
   stylesReady = true;
   const style = document.createElement('style');
   style.dataset.plugin = 'dsh-rss-reader';
-  style.textContent = PANEL_CSS + REFINEMENTS;
+  style.textContent = PANEL_CSS + REFINEMENTS + REDESIGN + TYPOGRAPHY + DENSITY;
   document.head.appendChild(style);
 }
 
@@ -256,6 +256,19 @@ function formatDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   return `${date.getMonth() + 1}/${date.getDate()}`;
+}
+
+function formatRelativeDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const elapsed = Date.now() - date.getTime();
+  if (elapsed >= 0 && elapsed < 60_000) return '刚刚';
+  if (elapsed >= 0 && elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)} 分钟前`;
+  if (elapsed >= 0 && elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)} 小时前`;
+  if (elapsed >= 0 && elapsed < 7 * 86_400_000) return `${Math.floor(elapsed / 86_400_000)} 天前`;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return sameYear ? `${date.getMonth() + 1} 月 ${date.getDate()} 日` : `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日`;
 }
 
 export function ReaderPage({ api, SessionProvider, renderSlot }) {
@@ -279,7 +292,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const [settingsEntry, setSettingsEntry] = useState({ tab:'reading', addPrompt:false });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerAnchor, setPickerAnchor] = useState(null);
-  useEffect(() => { if (dialog) setPickerOpen(false); }, [dialog]);
+  useEffect(() => { if (dialog) { setPickerOpen(false); setLibraryMenuOpen(false); } }, [dialog]);
   const openPicker = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const width = Math.min(480, window.innerWidth - 24);
@@ -290,9 +303,14 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   };
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [libraryMenuOpen, setLibraryMenuOpen] = useState(false);
+  const [columns, setColumns] = useState(() => (localStorage.getItem('qrs.columns') === '2' ? 2 : 3));
+  const [showTwoColList, setShowTwoColList] = useState(false);
+  const [markingAll, setMarkingAll] = useState(false);
   const [focused, setFocused] = useState(false);
   const [reading, setReading] = useState(FALLBACK_READING);
-  const [listWidth, setListWidth] = useState(() => Number(localStorage.getItem('qrs.listWidth')) || 300);
+  const [listWidth, setListWidth] = useState(() => Number(localStorage.getItem('qrs.listWidth')) || 320);
+  const [sourceWidth, setSourceWidth] = useState(initialSourceWidth);
   const [askContext, setAskContext] = useState(null);
   const activeChannelRef = useRef(channel);
   activeChannelRef.current = channel;
@@ -303,6 +321,8 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const rootRef=useRef();
   const workareaRef=useRef();
   const companionDrag=useRef(false);
+  const sourceDrag=useRef(false);
+  const sourceWidthRef=useRef(sourceWidth);
   const [companionWidth,setCompanionWidth]=useState(()=>{const saved=Number(localStorage.getItem('qrs.companionWidth'));return Number.isFinite(saved)&&saved>=25&&saved<=75?saved:44;});
   const companionWidthRef=useRef(companionWidth);
   useEffect(()=>{const root=rootRef.current;if(!root)return;const update=()=>{const r=root.getBoundingClientRect();root.dataset.titlebar=String(window.location.protocol==='dsh-app:'&&/Mac/.test(navigator.platform)&&r.left<110&&r.top<45);};update();if(!globalThis.ResizeObserver)return;const observer=new ResizeObserver(update);observer.observe(root);return()=>observer.disconnect();},[]);
@@ -471,14 +491,14 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
 
   const openArticle = async (key, restoreVersion) => {
     const request = ++articleRequest.current;
-    setSelected({ loading: true, key });setPassage(null);if(document.querySelector('.qrs-root')?.clientWidth>0&&document.querySelector('.qrs-root').clientWidth<460)setFocused(true);
+    setShowTwoColList(false);setSelected({ loading: true, key });setPassage(null);if(document.querySelector('.qrs-root')?.clientWidth>0&&document.querySelector('.qrs-root').clientWidth<460)setFocused(true);
     const data = await run(api.getArticle(key), { errorPrefix: '读取正文失败' });
     if (request !== articleRequest.current) return;
     if (!data) { setSelected({ error: true, key }); return; }
     const requestedVersion = restoreVersion || reading.defaultVersion;
     setSelected({ ...data, article:{...data.article,read:true}, requestedVersion, active: resolveReadingVersion(requestedVersion, data) });document.querySelector('.qrs-reader')?.scrollTo?.({top:0});
     if (data.article?.read === false) {
-      void api.setRead([key], true).catch(e=>notify(e.message,true));
+      void api.setRead([key], true).then(() => loadChannels()).catch(e=>notify(e.message,true));
       setPage((previous) => ({ ...previous, entries: previous.entries.map((entry) => (entry.key === key ? { ...entry, read: true } : entry)) }));
     }
   };
@@ -503,12 +523,83 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     const result=await run(api.setFavorite(key, !favorite), { errorPrefix: '收藏失败' });if(!result)return;
     setPage((previous) => ({ ...previous, entries: previous.entries.map((entry) => (entry.key === key ? { ...entry, favorite: !favorite } : entry)) }));
     if (selected?.article?.key === key) setSelected((current) => ({ ...current, article: { ...current.article, favorite: !favorite } }));
+    await loadChannels();
   };
 
   const setRead = async (key, read) => {
     const result=await run(api.setRead([key], read), { errorPrefix: '标记失败' });if(!result)return;
     setPage((previous) => ({ ...previous, entries: previous.entries.map((entry) => (entry.key === key ? { ...entry, read } : entry)) }));
     if (selected?.article?.key === key) setSelected((current) => ({ ...current, article: { ...current.article, read } }));
+    await loadChannels();
+  };
+
+  const toggleColumns = () => {
+    setShowTwoColList(false);
+    setColumns((previous) => {
+      const next = previous === 3 ? 2 : 3;
+      localStorage.setItem('qrs.columns', String(next));
+      return next;
+    });
+  };
+
+  const clampSourceWidth = useCallback((value) => {
+    const available = rootRef.current?.clientWidth || 1400;
+    const maximum = Math.min(SOURCE_WIDTH_MAX, Math.max(SOURCE_WIDTH_MIN, available - 520));
+    return Math.round(Math.min(Math.max(value, SOURCE_WIDTH_MIN), maximum));
+  }, []);
+
+  const setSourceWidthBy = (value, persist = true) => {
+    const next = clampSourceWidth(value);
+    sourceWidthRef.current = next;
+    setSourceWidth(next);
+    if (persist) localStorage.setItem('qrs.sourceWidth', String(next));
+  };
+
+  const startSourceDrag = (event) => {
+    if (columns !== 2) return;
+    event.preventDefault();
+    sourceDrag.current = true;
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch {}
+    event.currentTarget.dataset.dragging = 'true';
+  };
+
+  const moveSourceDrag = (event) => {
+    if (!sourceDrag.current) return;
+    const rect = workareaRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setSourceWidthBy(event.clientX - rect.left, false);
+  };
+
+  const finishSourceDrag = (event) => {
+    if (!sourceDrag.current) return;
+    sourceDrag.current = false;
+    event.currentTarget.dataset.dragging = 'false';
+    localStorage.setItem('qrs.sourceWidth', String(sourceWidthRef.current));
+  };
+
+  const onSourceResizeKey = (event) => {
+    const step = event.shiftKey ? 24 : 8;
+    let next;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = sourceWidthRef.current - step;
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = sourceWidthRef.current + step;
+    else if (event.key === 'Home') next = SOURCE_WIDTH_MIN;
+    else if (event.key === 'End') next = SOURCE_WIDTH_MAX;
+    else return;
+    event.preventDefault();
+    setSourceWidthBy(next);
+  };
+
+  const markAllRead = async () => {
+    if (markingAll) return;
+    setMarkingAll(true);
+    const result = await run(api.markAllRead(channel), { errorPrefix: '全部标记为已读失败' });
+    setMarkingAll(false);
+    if (!result) return;
+    setPage((previous) => ({ ...previous, entries: previous.entries.map((entry) => ({ ...entry, read: true })) }));
+    setSelected((current) => current?.article ? { ...current, article: { ...current.article, read: true } } : current);
+    await loadChannels();
+    if (filter === 'unread') await loadPage(undefined, true);
+    notify(result.count > 0 ? `已将 ${result.count} 篇文章标记为已读` : '这个频道没有未读文章');
   };
 
   const generate = async (kind) => {
@@ -550,19 +641,20 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
 
   useEffect(() => {
     const onKey = (event) => {
-      if (dialog || pickerOpen || askContext || appearanceOpen || menuOpen || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (dialog || pickerOpen || askContext || appearanceOpen || menuOpen || libraryMenuOpen || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.target?.closest?.('input,textarea,select,[contenteditable="true"]')) return;
       if (event.key === 'j' || event.key === 'k') { event.preventDefault(); navigate(event.key === 'j' ? 1 : -1); }
       else if (event.key === '[' || event.key === 'f') { event.preventDefault(); setFocused((current) => !current); }
       else if (event.key === '/') { event.preventDefault(); setSearchOpen(true); setTimeout(() => searchInput.current?.focus(), 0); }
-      else if (event.key === 'Escape') { setFocused(false); setSearchOpen(false); setQuery(''); }
+      else if (event.key === 'Escape') { setFocused(false); setSearchOpen(false); setQuery(''); setLibraryMenuOpen(false); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dialog, pickerOpen, askContext, appearanceOpen, menuOpen, page.entries, selected?.article?.key]);
+  }, [dialog, pickerOpen, askContext, appearanceOpen, menuOpen, libraryMenuOpen, page.entries, selected?.article?.key]);
 
   const activeArticle = selected && !selected.loading ? selected : undefined;
+  const twoColListVisible = columns === 2 && (showTwoColList || !selected);
   const versions = activeArticle?.versions;
   const active = activeArticle?.active ?? 'original';
   const audioUrl = articleAudioUrl(activeArticle?.article);
@@ -603,44 +695,79 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   }, [activeArticle, active, versions]);
   useEffect(()=>{if(askContext&&activeArticle?.article)setAskContext(previous=>({...previous,key:activeArticle.article.key,title:activeArticle.article.titleZh||activeArticle.article.title,version:active,selection:previous.key===activeArticle.article.key&&previous.version===active?previous.selection:'',quoteId:previous.key===activeArticle.article.key&&previous.version===active?previous.quoteId:undefined}));},[activeArticle?.article?.key,active]);
   const openCompanion=(quote='')=>{if(!activeArticle)return;setFocused(false);setAskContext({key:activeArticle.article.key,title:activeArticle.article.titleZh||activeArticle.article.title,version:active,selection:quote,quoteId:quote?++selectionSerial.current:undefined});};
-  const selectChannel=(key)=>{if(key===channel)return;articleRequest.current++;setAskContext(null);setFocused(false);setSelected(undefined);setPassage(null);setFilter('all');setQuery('');setChannel(key);};
+  const selectChannel=(key)=>{if(key===channel)return;articleRequest.current++;setShowTwoColList(true);setAskContext(null);setFocused(false);setSelected(undefined);setPassage(null);setFilter('all');setQuery('');setLibraryMenuOpen(false);setChannel(key);};
+  const changeFilter=(value)=>{setFilter(value);if(columns===2)setShowTwoColList(true);};
+  const changeQuery=(value)=>{setQuery(value);if(columns===2)setShowTwoColList(true);};
   const captureSelection=()=>{const found=selectedPassage(proseRef.current);if(found?.quote===passage?.quote)return;setPassage(found);if(found)openCompanion(found.quote);};
   const theme = reading.readingTheme && reading.readingTheme !== 'auto' ? reading.readingTheme : null;
   const THEME_COLORS = { light: ['#ffffff', '#202124'], paper: ['#f5efdf', '#40382e'], sage: ['#e8eee3', '#29382c'], mist: ['#e7edf2', '#293741'], dark: ['#252525', '#dedede'], black: ['#090909', '#cccccc'] };
+  const articleSource = activeArticle ? channels.find((item) => item.key === activeArticle.article.channelKey)
+    ?? channels.find((item) => item.kind === 'feed' && item.name === activeArticle.article.channelName)
+    ?? { key: activeArticle.article.channelKey || 'feed:article', name: activeArticle.article.channelName ?? '' } : undefined;
 
   return (
-    <div ref={rootRef} className={`qrs-root${focused ? ' qrs-focus' : ''}`} tabIndex={0} data-images={String(reading.showImages !== false)} data-reading-theme={theme ?? 'auto'}
+    <div ref={rootRef} className={`qrs-root${focused ? ' qrs-focus' : ''}${columns === 2 ? ` qrs-columns-2 qrs-two-col-${twoColListVisible ? 'list' : 'reader'}` : ''}`} tabIndex={0} data-columns={columns} data-images={String(reading.showImages !== false)} data-reading-theme={theme ?? 'auto'} data-density={reading.density === 'compact' ? 'compact' : 'comfortable'}
       style={{
         '--qrs-list-width': `${listWidth}px`,
+        '--qrs-source-width': `${columns === 2 ? sourceWidth : 224}px`,
         '--qrs-font-size': `${reading.fontSize}px`,
         '--qrs-line-height': reading.lineHeight,
         '--qrs-article-width': `${reading.fontSize * reading.textWidth + 120}px`,
         '--qrs-font-family': fontStack(reading),
         ...(theme ? { '--qrs-bg': THEME_COLORS[theme][0], '--qrs-bg-2': THEME_COLORS[theme][0], '--qrs-fg': THEME_COLORS[theme][1], '--qrs-chat-bg':THEME_COLORS[theme][0], '--qrs-chat-fg':THEME_COLORS[theme][1] } : {}),
       }}>
-      <div ref={workareaRef} style={{'--qrs-companion-width':`${companionWidth}%`}} className={`qrs-workarea${askContext ? ' has-companion' : ''}`}><div className="qrs-layout">
-        <aside className="qrs-sidebar">
-          <div className="qrs-sidebar-toolbar">
-            <button type="button" className="qrs-channel" aria-haspopup="dialog" aria-expanded={pickerOpen} onClick={openPicker}>
-              <ChannelMark channel={currentChannel ?? { key: 'all', name: '全部订阅' }} size={26} />
-              <span className="qrs-channel-label">{currentChannel?.name ?? '全部订阅'}</span>
-              <Icon name="chevron-down" size={13} />
-            </button>
-            <button type="button" className="qrs-icon" title="探索订阅" aria-label="探索订阅" onClick={() => setDialog('discover')}><Icon name="plus" /></button>
-            <button type="button" className="qrs-icon" title="搜索" aria-label="搜索" onClick={() => { setSearchOpen((open) => !open); setTimeout(() => searchInput.current?.focus(), 0); }}><Icon name="search" /></button>
-            <button type="button" className={`qrs-icon${refreshing ? ' is-loading' : ''}`} title="刷新" aria-label="刷新" onClick={() => void refresh(channel)}><Icon name="refresh-cw" /></button>
+      <div ref={workareaRef} style={{'--qrs-companion-width':`${companionWidth}%`}} className={`qrs-workarea${askContext ? ' has-companion' : ''}`}>
+        <SourceNav channels={channels} current={channel} onSelect={selectChannel}
+          onAdd={() => setDialog('add')} onDiscover={() => setDialog('discover')}
+          onManage={() => { setSettingsEntry({ tab:'sources', addPrompt:false }); setDialog('settings'); }} />
+        {columns === 2 && <div className="qrs-source-resize" role="separator" aria-orientation="vertical" aria-label="调整订阅源栏宽度"
+          aria-valuemin={SOURCE_WIDTH_MIN} aria-valuemax={SOURCE_WIDTH_MAX} aria-valuenow={sourceWidth} title={`订阅源栏宽度 ${sourceWidth}px，拖动调整，双击恢复默认`}
+          tabIndex={0} data-width={`${sourceWidth}px`} onPointerDown={startSourceDrag} onPointerMove={moveSourceDrag}
+          onPointerUp={finishSourceDrag} onPointerCancel={finishSourceDrag} onKeyDown={onSourceResizeKey}
+          onDoubleClick={() => setSourceWidthBy(SOURCE_WIDTH_DEFAULT)} />}
+        <div className="qrs-main">
+        <header className="qrs-topbar" aria-label="阅读工具栏">
+          <button type="button" className="qrs-channel qrs-topbar-channel" aria-haspopup="dialog" aria-expanded={pickerOpen} onClick={openPicker}>
+            <ChannelMark channel={currentChannel ?? { key: 'all', name: '全部订阅' }} size={24} />
+            <span className="qrs-channel-label">{currentChannel?.name ?? '全部订阅'}</span>
+            <Icon name="chevron-down" size={14} />
+          </button>
+          <div className="qrs-topbar-right">
+            <button type="button" className={`qrs-icon qrs-mark-all-read${markingAll ? ' is-loading' : ''}`} disabled={markingAll || !currentChannel?.unread}
+              title={markingAll ? '正在全部标记为已读' : currentChannel?.unread ? `将「${currentChannel?.name ?? '当前频道'}」的 ${currentChannel.unread} 篇未读文章全部标为已读` : '这个频道没有未读文章'}
+              aria-label="全部标记为已读" aria-busy={markingAll} onClick={() => void markAllRead()}><Icon name={markingAll ? 'refresh-cw' : 'check-check'} /></button>
+            <div className="qrs-filter-tabs" role="group" aria-label="文章筛选">
+              {[['all', '全部'], ['unread', '未读'], ['favorites', '收藏']].map(([value, label]) => {
+                const count = value === 'all' ? currentChannel?.articleCount : value === 'unread' ? currentChannel?.unread : currentChannel?.favoriteCount;
+                return <button key={value} type="button" data-filter={value} aria-pressed={filter === value} onClick={() => changeFilter(value)}>
+                  <span>{label}</span>{Number.isFinite(count) && <span className="qrs-filter-count">{count}</span>}
+                </button>;
+              })}
+            </div>
+            <button type="button" className="qrs-icon" title="搜索" aria-label="搜索" aria-expanded={searchOpen}
+              onClick={() => { if (searchOpen) setQuery(''); setSearchOpen((open) => !open); setTimeout(() => searchInput.current?.focus(), 0); }}><Icon name="search" /></button>
+            <button type="button" className={`qrs-icon${refreshing ? ' is-loading' : ''}`} title={refreshing ? '正在刷新' : '刷新'} aria-label="刷新" aria-busy={refreshing} onClick={() => void refresh(channel)}><Icon name="refresh-cw" /></button>
+            <button type="button" className="qrs-icon qrs-layout-toggle" title={columns === 2 ? '切换为三栏显示（显示文章列表）' : '切换为两栏显示（隐藏文章列表）'}
+              aria-label={columns === 2 ? '切换为三栏显示' : '切换为两栏显示'} onClick={toggleColumns}><Icon name={columns === 2 ? 'columns-3' : 'columns-2'} /></button>
+            <button type="button" className="qrs-icon" title="订阅与设置" aria-label="订阅与设置" aria-expanded={libraryMenuOpen}
+              onClick={() => setLibraryMenuOpen((open) => !open)}><Icon name="ellipsis" /></button>
+            {libraryMenuOpen && <div className="qrs-menu qrs-library-menu" role="menu">
+              <button type="button" onClick={() => { setLibraryMenuOpen(false); setDialog('add'); }}><Icon name="plus" size={15} />添加订阅</button>
+              <button type="button" onClick={() => { setLibraryMenuOpen(false); setDialog('discover'); }}><Icon name="newspaper" size={15} />探索订阅</button>
+              <button type="button" onClick={() => { setLibraryMenuOpen(false); setSettingsEntry({ tab:'sources', addPrompt:false }); setDialog('settings'); }}><Icon name="rss" size={15} />管理订阅</button>
+              <hr />
+              <button type="button" onClick={() => { setLibraryMenuOpen(false); setSettingsEntry({ tab:'reading', addPrompt:false }); setDialog('settings'); }}><Icon name="settings" size={15} />插件设置</button>
+            </div>}
           </div>
-          <div className="qrs-filters" role="group">
-            {[['all', '全部'], ['unread', '未读'], ['favorites', '收藏']].map(([value, label]) => (
-              <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
-            ))}
-            <button type="button" className="qrs-settings-button" title="插件设置" aria-label="插件设置" onClick={() => setDialog('settings')}><Icon name="settings" size={17} /></button>
-          </div>
-          <div className={`qrs-search-box${searchOpen ? '' : ' is-hidden'}`}>
-            <input ref={searchInput} type="search" aria-label="搜索文章" placeholder="搜索已加载的文章…" value={query}
-              onChange={(event) => setQuery(event.target.value)}
+          <div className={`qrs-topbar-search${searchOpen ? '' : ' is-hidden'}`}>
+            <Icon name="search" size={16} />
+            <input ref={searchInput} type="search" aria-label="搜索文章" placeholder="搜索当前频道的文章…" value={query}
+              onChange={(event) => changeQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setSearchOpen(false); setQuery(''); } }} />
           </div>
+        </header>
+        <div className="qrs-layout">
+        <aside className="qrs-sidebar" aria-label="文章列表">
           <div className={`qrs-status${pageError ? ' is-error' : ''}`} role="status" aria-live="polite">
             {pageError ? pageError : ''}
           </div>
@@ -685,7 +812,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
           {selected?.loading ? (
             <div className="qrs-article-loading" role="status" aria-label="正在加载文章">
               <div className="qrs-reader-toolbar qrs-skeleton-toolbar" aria-hidden="true"><span className="qrs-skeleton qrs-skeleton-icon" /><span className="qrs-skeleton qrs-skeleton-pill" /><span className="qrs-skeleton qrs-skeleton-icon" /><span className="qrs-skeleton qrs-skeleton-icon" /></div>
-              <div className="qrs-article qrs-article-skeleton" aria-hidden="true">
+              <div className="qrs-article qrs-article-card qrs-article-skeleton" aria-hidden="true">
                 <div className="qrs-skeleton qrs-skeleton-meta" /><div className="qrs-skeleton qrs-skeleton-title" /><div className="qrs-skeleton qrs-skeleton-title short" />
                 <div className="qrs-skeleton-paragraph"><div className="qrs-skeleton" /><div className="qrs-skeleton" /><div className="qrs-skeleton" /></div>
                 <div className="qrs-skeleton-paragraph"><div className="qrs-skeleton" /><div className="qrs-skeleton" /><div className="qrs-skeleton" /></div>
@@ -697,10 +824,10 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
             <div className="qrs-article-load-error" role="alert"><Icon name="file-check" size={22} /><h2>文章暂时无法打开</h2><p>请重试读取这篇文章。</p><button type="button" onClick={() => void openArticle(selected.key)}>重新加载</button></div>
           ) : !activeArticle ? (
             <div className="qrs-welcome">
-              <div className="qrs-welcome-brand">DSH RSS READER</div>
-              <h2>在 Harness 里读你订阅的文章</h2>
+              <div className="qrs-welcome-brand">RSS READER</div>
+              <h2>把想读的文章，留在这里慢慢读。</h2>
               <p className="qrs-welcome-intro">
-                在「探索订阅」或设置里添加自己的 RSS/Atom 订阅；左侧是频道与文章列表：全部、未读、收藏可切换。点击标题开始阅读，需要中文译文或改写时，用 Harness 默认模型即时生成。
+                从左侧选择订阅源或文章。需要译文、改写或解释时，Harness 就在旁边。
               </p>
               <div className="qrs-welcome-keys">
                 {[['J / K', '上一篇 / 下一篇'], ['[', '专注阅读'], ['/', '搜索文章']].map(([key, label]) => (
@@ -711,8 +838,13 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
           ) : (
             <>
               <div className="qrs-reader-toolbar">
-                <button type="button" className="qrs-icon" title={askContext ? '选择频道' : focused ? '显示列表' : '专注阅读'} aria-label={askContext ? '选择频道' : focused ? '显示列表' : '专注阅读'}
-                  onClick={(event) => askContext ? openPicker(event) : setFocused((current) => !current)}><Icon name={askContext ? 'panel-left-open' : focused ? 'panel-left-open' : 'panel-left-close'} /></button>
+                <button type="button" className="qrs-icon" title={askContext ? '选择频道' : focused ? '显示列表' : columns === 2 ? '显示文章列表' : '专注阅读'} aria-label={askContext ? '选择频道' : focused ? '显示列表' : columns === 2 ? '显示文章列表' : '专注阅读'}
+                  onClick={(event) => {
+                    if (askContext) { openPicker(event); return; }
+                    if (focused) { setFocused(false); if (columns === 2) setShowTwoColList(true); return; }
+                    if (columns === 2) { setShowTwoColList(true); return; }
+                    setFocused(true);
+                  }}><Icon name={askContext || focused || columns === 2 ? 'panel-left-open' : 'panel-left-close'} /></button>
                 <label className="qrs-visually-hidden" htmlFor="qrs-mode">阅读版本</label>
                 <div className="qrs-version-switch"><span aria-hidden="true">版本</span><select id="qrs-mode" className="qrs-mode-select" value={active} onChange={(event) => {const value = event.target.value;setPassage(null);setSelected((current) => ({ ...current, active: value, requestedVersion: value }));}}>
                   {['original', 'translation', 'rewrite'].map((kind) => {
@@ -724,44 +856,52 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                   <button type="button" className="qrs-icon" title="上一篇" aria-label="上一篇" onClick={() => navigate(-1)}><Icon name="chevron-up" /></button>
                   <button type="button" className="qrs-icon" title="下一篇" aria-label="下一篇" onClick={() => navigate(1)}><Icon name="chevron-down" /></button>
                 </div>
-                <div className="qrs-actions">
-                  <button type="button" className={`qrs-icon${activeArticle.article.favorite ? ' is-active' : ''}`}
-                    title={activeArticle.article.favorite ? '取消收藏' : '收藏'} aria-label="收藏" aria-pressed={Boolean(activeArticle.article.favorite)}
-                    onClick={() => void toggleFavorite(activeArticle.article.key, activeArticle.article.favorite)}><Icon name="bookmark" /></button>
-                  <button type="button" className="qrs-icon" title={activeArticle.article.read ? '标记未读' : '标记已读'} aria-label="标记已读状态"
-                    aria-pressed={Boolean(activeArticle.article.read)} onClick={() => void setRead(activeArticle.article.key, !activeArticle.article.read)}>
-                    <Icon name={activeArticle.article.read ? 'circle-check' : 'circle'} />
-                  </button>
-                  <button type="button" className="qrs-icon" title="AI 伴读" aria-label="AI 伴读" onClick={()=>openCompanion(passage?.quote??'')}><Icon name="wand-sparkles"/></button>
-                  <button type="button" className="qrs-icon" title="更多操作" aria-label="更多操作" aria-expanded={menuOpen}
-                    onClick={() => setMenuOpen((open) => !open)}><Icon name="ellipsis" /></button>
-                  {menuOpen && (
-                    <div className="qrs-menu" role="menu">
-                      <button type="button" onClick={() => { setMenuOpen(false); setAppearanceOpen(true); }}><Icon name="type" size={15} />阅读设置</button>
-                      <button type="button" onClick={() => { setMenuOpen(false); openCompanion(passage?.quote ?? ''); }}><Icon name="wand-sparkles" size={15} />问 AI</button>
-                      <hr />
-                      {activeArticle.article.url && <button type="button" onClick={() => { setMenuOpen(false); window.open(activeArticle.article.url, '_blank', 'noopener,noreferrer'); }}><Icon name="globe" size={15} />打开原文</button>}
-                      <button type="button" onClick={() => { setMenuOpen(false); try { printArticle({ title: activeArticle.article.title, url: activeArticle.article.url, version: VERSION_LABELS[active], html: bodyHtml }); } catch (error) { notify(`打印失败：${error?.message ?? String(error)}`, true); } }}><Icon name="file-check" size={15} />打印 / 存为 PDF</button>
-                      <button type="button" onClick={() => { setMenuOpen(false); void openArticle(activeArticle.article.key); }}><Icon name="refresh-cw" size={15} />重新加载文章</button>
-                      <button type="button" onClick={() => { setMenuOpen(false); setDialog('settings'); }}><Icon name="settings" size={15} />插件设置</button>
-                      <button type="button" onClick={(event) => { setMenuOpen(false); openPicker(event); }}><Icon name="rss" size={15} />选择频道</button>
-                    </div>
-                  )}
-                  {appearanceOpen && <ReadingAppearance settings={reading} onChange={applyReading} onClose={() => setAppearanceOpen(false)} />}
-                </div>
+                <span className="qrs-reader-position" aria-hidden="true">{page.entries.findIndex((entry) => entry.key === activeArticle.article.key) + 1} / {page.entries.length}</span>
               </div>
-              <article className="qrs-article">
-                <div className="qrs-article-head">
-                  {activeArticle.article.channelName && <span>{activeArticle.article.channelName}</span>}
-                  {activeArticle.article.publishedAt && <span>{new Date(activeArticle.article.publishedAt).toLocaleDateString('zh-CN')}</span>}
-                  {activeArticle.article.author && <span>{activeArticle.article.author}</span>}
+              <article className="qrs-article qrs-article-card">
+                <header className="qrs-article-head">
+                  {activeArticle.article.channelName && <span className="qrs-article-source">
+                    <ChannelMark channel={articleSource} size={24} /><span>{activeArticle.article.channelName}</span>
+                  </span>}
+                  {activeArticle.article.publishedAt && <time dateTime={activeArticle.article.publishedAt} title={new Date(activeArticle.article.publishedAt).toLocaleString('zh-CN')}>{formatRelativeDate(activeArticle.article.publishedAt)}</time>}
+                  {activeArticle.article.author && <span className="qrs-article-author">{activeArticle.article.author}</span>}
                   <span className="qrs-mode-chip">{VERSION_LABELS[active]}</span>
-                </div>
+                </header>
                 <h1>
                   {activeArticle.article.url
                     ? <a href={activeArticle.article.url} target="_blank" rel="noopener noreferrer">{activeArticle.article.titleZh ?? activeArticle.article.title}</a>
-                    : (activeArticle.article.titleZh ?? activeArticle.article.title)}
+                  : (activeArticle.article.titleZh ?? activeArticle.article.title)}
                 </h1>
+                <div className="qrs-article-actions">
+                  <div className="qrs-actions qrs-actions-primary">
+                    <button type="button" className={`qrs-icon${activeArticle.article.favorite ? ' is-active' : ''}`}
+                      title={activeArticle.article.favorite ? '取消收藏' : '收藏'} aria-label="收藏" aria-pressed={Boolean(activeArticle.article.favorite)}
+                      onClick={() => void toggleFavorite(activeArticle.article.key, activeArticle.article.favorite)}><Icon name="bookmark" /></button>
+                    <button type="button" className="qrs-icon" title={activeArticle.article.read ? '标记未读' : '标记已读'} aria-label="标记已读状态"
+                      aria-pressed={Boolean(activeArticle.article.read)} onClick={() => void setRead(activeArticle.article.key, !activeArticle.article.read)}>
+                      <Icon name={activeArticle.article.read ? 'circle-check' : 'circle'} />
+                    </button>
+                    <button type="button" className="qrs-icon" title="AI 伴读" aria-label="AI 伴读" onClick={()=>openCompanion(passage?.quote??'')}><Icon name="wand-sparkles"/></button>
+                  </div>
+                  <div className="qrs-actions qrs-actions-secondary">
+                    {activeArticle.article.url && <button type="button" className="qrs-icon" title="打开原文" aria-label="打开原文"
+                      onClick={() => window.open(activeArticle.article.url, '_blank', 'noopener,noreferrer')}><Icon name="globe" /></button>}
+                    <button type="button" className="qrs-icon" title="更多操作" aria-label="更多操作" aria-expanded={menuOpen}
+                      onClick={() => setMenuOpen((open) => !open)}><Icon name="ellipsis" /></button>
+                    {menuOpen && (
+                      <div className="qrs-menu" role="menu">
+                        <button type="button" onClick={() => { setMenuOpen(false); setAppearanceOpen(true); }}><Icon name="type" size={15} />阅读设置</button>
+                        <button type="button" onClick={() => { setMenuOpen(false); openCompanion(passage?.quote ?? ''); }}><Icon name="wand-sparkles" size={15} />问 AI</button>
+                        <hr />
+                        {activeArticle.article.url && <button type="button" onClick={() => { setMenuOpen(false); window.open(activeArticle.article.url, '_blank', 'noopener,noreferrer'); }}><Icon name="globe" size={15} />打开原文</button>}
+                        <button type="button" onClick={() => { setMenuOpen(false); try { printArticle({ title: activeArticle.article.title, url: activeArticle.article.url, version: VERSION_LABELS[active], html: bodyHtml }); } catch (error) { notify(`打印失败：${error?.message ?? String(error)}`, true); } }}><Icon name="file-check" size={15} />打印 / 存为 PDF</button>
+                        <button type="button" onClick={() => { setMenuOpen(false); void openArticle(activeArticle.article.key); }}><Icon name="refresh-cw" size={15} />重新加载文章</button>
+                        <button type="button" onClick={() => { setMenuOpen(false); setSettingsEntry({ tab:'reading', addPrompt:false }); setDialog('settings'); }}><Icon name="settings" size={15} />插件设置</button>
+                      </div>
+                    )}
+                    {appearanceOpen && <ReadingAppearance settings={reading} onChange={applyReading} onClose={() => setAppearanceOpen(false)} />}
+                  </div>
+                </div>
                 {audioUrl && <MediaDock key={activeArticle.article.key} episode={{ ...activeArticle.article, audio: audioUrl }} />}
                 {videoEmbed && <VideoPlayer key={videoEmbed} embed={videoEmbed} playerUrl={activeArticle.videoPlayerUrl} />}
                 {bodyHtml
@@ -785,6 +925,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
           )}
         </section>
       </div>
+      </div>
       {askContext && <div className="qrs-companion-divider" role="separator" aria-label="调整文章与伴读宽度" aria-orientation="vertical" aria-valuemin={25} aria-valuemax={75} aria-valuenow={companionWidth} tabIndex={0}
         onPointerDown={event=>{event.preventDefault();companionDrag.current=true;event.currentTarget.setPointerCapture(event.pointerId);event.currentTarget.dataset.dragging='true';}}
         onPointerMove={event=>{if(!companionDrag.current)return;const area=workareaRef.current;const rect=area?.getBoundingClientRect();if(!rect)return;const vertical=getComputedStyle(area).flexDirection==='column';const total=vertical?rect.height:rect.width;const span=vertical?rect.bottom-event.clientY:rect.right-event.clientX;const minimum=Math.min(320,total*.3);const amount=Math.max(minimum,Math.min(span,total-minimum));companionWidthRef.current=Math.round(amount/total*100);setCompanionWidth(companionWidthRef.current);}}
@@ -796,11 +937,11 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
       </div>
       {pickerOpen && !dialog && (
         <ChannelPicker channels={channels} current={channel} anchor={pickerAnchor} onClose={() => setPickerOpen(false)}
-          onSelect={selectChannel} onManage={() => { setPickerOpen(false); setDialog('settings'); }} />
+          onSelect={selectChannel} onManage={() => { setPickerOpen(false); setSettingsEntry({ tab:'sources', addPrompt:false }); setDialog('settings'); }} />
       )}
       {dialog === 'discover' && <Discover api={api} onClose={() => setDialog(undefined)} onAdded={loadChannels} onRead={(key) => {setDialog(undefined);selectChannel(key);}} />}
       {dialog === 'add' && <AddFeedDialog api={api} onClose={() => setDialog(undefined)} onDone={async () => { await loadChannels(); await loadPage(undefined, true); }} notify={notify} />}
-      {dialog === 'settings' && <SettingsPage api={api} initialTab={settingsEntry.tab} startAddingPrompt={settingsEntry.addPrompt} onClose={() => { setDialog(undefined); setSettingsEntry({ tab:'reading', addPrompt:false }); }} notify={notify} />}
+      {dialog === 'settings' && <SettingsPage api={api} initialTab={settingsEntry.tab} startAddingPrompt={settingsEntry.addPrompt} onClose={() => { setDialog(undefined); setSettingsEntry({ tab:'reading', addPrompt:false }); void loadChannels(); }} notify={notify} />}
       {toast && <div role="status" aria-live="polite" className={`qrs-toast${toast.isError ? ' is-error' : ''}`}>{toast.message}</div>}
     </div>
   );

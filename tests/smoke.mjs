@@ -66,6 +66,18 @@ assert.equal(atomParsed.entries[0].url, 'https://atom.example/e1');
 assert.equal(atomParsed.entries[0].author, 'Ada');
 assert.ok(atomParsed.entries[0].publishedAt.startsWith('2025-09-20'));
 
+// Publisher icons are optional metadata. Relative icons resolve against the
+// site, while credentials and non-HTTP schemes are never returned to the UI.
+const rssWithIcon = `<rss version="2.0"><channel><title>Icon feed</title><link>https://site.example/blog/</link><image><url>/badge.png</url></image><item><title>Story</title><link>https://site.example/story</link></item></channel></rss>`;
+const iconParsed = parseFeed(rssWithIcon, 'https://site.example/rss.xml');
+assert.equal(iconParsed.siteUrl, 'https://site.example/blog/');
+assert.equal(iconParsed.iconUrl, 'https://site.example/badge.png');
+const atomWithIcon = `<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom Icon</title><link rel="alternate" href="https://atom-icon.example/"/><icon>/mark.svg</icon><entry><id>e</id><title>Entry</title><link rel="alternate" href="https://atom-icon.example/e"/></entry></feed>`;
+assert.equal(parseFeed(atomWithIcon, 'https://atom-icon.example/feed').iconUrl, 'https://atom-icon.example/mark.svg');
+const unsafeIcon = `<rss version="2.0"><channel><title>Unsafe</title><link>https://user:secret@site.example/</link><image><url>javascript:alert(1)</url></image><item><title>Story</title></item></channel></rss>`;
+assert.equal(parseFeed(unsafeIcon, 'https://fallback.example/rss.xml').iconUrl, undefined);
+assert.equal(parseFeed(unsafeIcon, 'https://fallback.example/rss.xml').siteUrl, undefined);
+
 const dtd = `<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&xxe;</title></item></channel></rss>`;
 assert.throws(() => parseFeed(dtd, 'https://x'), /DTD/);
 

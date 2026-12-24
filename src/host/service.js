@@ -6,7 +6,7 @@
  */
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol';
 import { RssStore } from './store.js';
-import { READING_DEFAULTS, validateSettings } from '../reading-settings.js';
+import { FEED_NETWORK_DEFAULTS, READING_DEFAULTS, validateSettings } from '../reading-settings.js';
 import { buildOpml, hashKey, parseFeed, parseOpml } from './feeds.js';
 import { htmlToText } from './sanitize.js';
 import { chooseReadingContextVersion } from './reading-context-version.js';
@@ -14,6 +14,7 @@ import { readingMaterial, readingScopeInstruction } from '../reading-scope.js';
 import { VideoPlayerServer } from './video-player.js';
 import { createGenerationGuard, generateRewrite, generateTranslation } from './ai.js';
 import { createToolDefinitions } from './tools.js';
+import { clearSystemProxyCache, createFeedDispatcherFromRoute, fetchFeedText, resolveFeedRoute } from './feed-network.js';
 
 const REFRESH_WORKERS = 3;
 const FEED_TIMEOUT_MS = 20_000;
@@ -28,6 +29,7 @@ export class RssService extends TypertRemoteService {
     this.store = new RssStore(ctx.logger);
     this.guard = createGenerationGuard();
     this.videoPlayer = new VideoPlayerServer();
+    this.feedDispatchers = new Map();
     this.ready = this.store.load();
     ctx.inject(['systemPrompt'], scope => {
       scope.systemPrompt.context({name:'dsh-rss-reader:reading',order:9500,interpolate:false,text:({agent})=>this.store.data.companionContexts?.[agent?.session?.id]?.text || ''});
@@ -38,6 +40,7 @@ export class RssService extends TypertRemoteService {
     ctx.logger.info('dsh-rss-reader: service started');
     ctx.effect(() => () => {
       void this.videoPlayer.dispose();
+      void this.closeFeedDispatchers();
       void this.store.dispose().catch(error => ctx.logger.warn(String(error)));
     }, 'dsh-rss-reader: flush store on dispose');
   }
@@ -51,11 +54,18 @@ export class RssService extends TypertRemoteService {
     const data = this.store.data;
     const channels = [];
     const countUnread = (entries) => entries.reduce((sum, entry) => (data.read[entry.key] ? sum : sum + 1), 0);
+    const countFavorites = (entries) => entries.reduce((sum, entry) => (data.favorites[entry.key] !== undefined ? sum + 1 : sum), 0);
+    const counts = (entries) => ({
+      articleCount: entries.length,
+      unread: countUnread(entries),
+      favoriteCount: countFavorites(entries),
+    });
+    const allEntries = this.entriesOf('all');
     channels.push({
       key: 'all',
       kind: 'aggregate',
       name: '全部订阅',
-      unread: countUnread(this.entriesOf('all')),
+      ...counts(allEntries),
       total: 0,
     });
     const groups = new Map();
@@ -70,7 +80,7 @@ export class RssService extends TypertRemoteService {
         key: `group:${group}`,
         kind: 'aggregate',
         name: group,
-        unread: countUnread(subs.flatMap((sub) => sub.entries ?? [])),
+        ...counts(subs.flatMap((sub) => sub.entries ?? [])),
         total: 0,
       });
     }
@@ -81,9 +91,10 @@ export class RssService extends TypertRemoteService {
         name: sub.name,
         group: sub.group,
         url: sub.url,
-        unread: countUnread(sub.entries ?? []),
+        ...counts(sub.entries ?? []),
         total: (sub.entries ?? []).length,
         lastError: sub.lastError,
+        ...(sub.iconUrl ? { iconUrl: sub.iconUrl } : {}),
       });
     }
     return { channels };
@@ -334,9 +345,11 @@ export class RssService extends TypertRemoteService {
 
   async refreshSubscription(sub) {
     try {
-      const xml = await fetchText(sub.url, FEED_TIMEOUT_MS);
+      const xml = await this.fetchFeed(sub.url);
       const parsed = parseFeed(xml, sub.url);
       sub.name = sub.name || parsed.title;
+      if (parsed.iconUrl) sub.iconUrl = parsed.iconUrl;
+      if (parsed.siteUrl) sub.siteUrl = parsed.siteUrl;
       sub.lastFetchedAt = Date.now();
       sub.lastError = undefined;
       sub.status = 'ok';
@@ -385,6 +398,7 @@ export class RssService extends TypertRemoteService {
         lastFetchedAt: sub.lastFetchedAt,
         lastError: sub.lastError,
         entryCount: (sub.entries ?? []).length,
+        ...(sub.iconUrl ? { iconUrl: sub.iconUrl } : {}),
       })),
     };
   }
@@ -404,11 +418,15 @@ export class RssService extends TypertRemoteService {
     let status = 'ok';
     let lastError;
     let feedTitle;
+    let iconUrl;
+    let siteUrl;
     try {
-      const xml = await fetchText(trimmed, FEED_TIMEOUT_MS);
+      const xml = await this.fetchFeed(trimmed);
       const parsed = parseFeed(xml, trimmed);
       entries = parsed.entries;
       feedTitle = parsed.title;
+      iconUrl = parsed.iconUrl;
+      siteUrl = parsed.siteUrl;
     } catch (error) {
       status = 'error';
       lastError = error instanceof Error ? error.message : String(error);
@@ -422,6 +440,8 @@ export class RssService extends TypertRemoteService {
       lastFetchedAt: feedTitle ? Date.now() : undefined,
       status,
       lastError,
+      ...(iconUrl ? { iconUrl } : {}),
+      ...(siteUrl ? { siteUrl } : {}),
       entries: entries.map((entry) => ({ ...entry, channelName: displayName || feedTitle || trimmed })),
     };
     this.store.addSubscription(sub);
@@ -459,7 +479,7 @@ export class RssService extends TypertRemoteService {
     if (request?.url) {
       const url = new URL(request.url);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('请输入 HTTP(S) OPML 地址');
-      xml = await fetchText(url.href, FEED_TIMEOUT_MS);
+      xml = await this.fetchFeed(url.href);
     }
     if (xml.length > 5 * 1024 * 1024) throw new Error('OPML 超过 5 MB');
     const entries = parseOpml(xml).map((entry) => ({ ...entry, duplicate: Boolean(this.store.findSubscriptionByUrl(entry.url)) }));
@@ -507,6 +527,20 @@ export class RssService extends TypertRemoteService {
     return { ok: true };
   }
 
+  /** Mark every cached unread entry in one channel read; other channels stay untouched. */
+  async markAllRead(request) {
+    await this.ready;
+    const channel = request?.channel;
+    if (typeof channel !== 'string' || channel.trim() === '') throw new Error('无效频道');
+    const entries = this.entriesOf(channel);
+    const keys = entries.filter((entry) => !this.store.data.read[entry.key]).map((entry) => entry.key);
+    if (keys.length > 0) {
+      this.store.markRead(keys, true);
+      await this.store.flush();
+    }
+    return { ok: true, count: keys.length };
+  }
+
   async setFavorite(request) {
     const { key, favorite } = request ?? {};
     await this.ready;
@@ -516,16 +550,81 @@ export class RssService extends TypertRemoteService {
 
   async getSettings() {
     await this.ready;
-    return { settings: { ...READING_DEFAULTS, ...this.store.data.settings } };
+    return { settings: { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...this.store.data.settings } };
   }
 
   async saveSettings(request) {
     const { patch } = request ?? {};
     await this.ready;
-    Object.assign(this.store.data.settings, validateSettings(patch));
+    const validated = validateSettings(patch);
+    const next = { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...this.store.data.settings, ...validated };
+    if (next.feedProxyMode === 'custom' && !next.feedProxyUrl) throw new Error('自定义订阅代理需要填写代理地址');
+    if (next.feedProxyMode === 'system') await resolveFeedRoute({ feedProxyMode: 'system' }, { fresh: true });
+    const proxyChanged = ('feedProxyMode' in validated && validated.feedProxyMode !== this.store.data.settings.feedProxyMode)
+      || ('feedProxyUrl' in validated && validated.feedProxyUrl !== this.store.data.settings.feedProxyUrl);
+    Object.assign(this.store.data.settings, validated);
     this.store.touch();
+    if (proxyChanged) await this.closeFeedDispatchers();
     await this.store.flush();
-    return { settings: { ...READING_DEFAULTS, ...this.store.data.settings } };
+    return { settings: { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...this.store.data.settings } };
+  }
+
+  /** Null inherits DSH's process-wide policy; other modes use one pooled dispatcher per settings snapshot. */
+  async getFeedDispatcher() {
+    const settings = this.store.data.settings ?? {};
+    const mode = settings.feedProxyMode ?? 'inherit';
+    if (mode === 'inherit') return null;
+    const route = await resolveFeedRoute({ feedProxyMode: mode, feedProxyUrl: settings.feedProxyUrl ?? '' });
+    const key = route.key;
+    this.feedDispatchers ??= new Map();
+    if (!this.feedDispatchers.has(key)) {
+      const pending = createFeedDispatcherFromRoute(route);
+      this.feedDispatchers.set(key, pending);
+      try {
+        const dispatcher = await pending;
+        // A system proxy can change outside DSH. Close routes that are no
+        // longer selected; later fetches use the new dispatcher.
+        for (const [otherKey, other] of [...this.feedDispatchers]) {
+          if (otherKey === key) continue;
+          this.feedDispatchers.delete(otherKey);
+          try { await (await other)?.close(); } catch {}
+        }
+        return dispatcher;
+      } catch (error) {
+        this.feedDispatchers.delete(key);
+        throw error;
+      }
+    }
+    return this.feedDispatchers.get(key);
+  }
+
+  /** Old requests keep their dispatcher until they finish; later fetches build from the new settings. */
+  async closeFeedDispatchers() {
+    const routes = this.feedDispatchers;
+    this.feedDispatchers = new Map();
+    clearSystemProxyCache();
+    if (!routes) return;
+    await Promise.allSettled([...routes.values()].map(async (pending) => {
+      const dispatcher = await pending;
+      await dispatcher?.close();
+    }));
+  }
+
+  /** Keep the plugin's own dispatcher and its fetch runtime paired for the full response; release after read. */
+  async fetchFeed(url) {
+    const mode = this.store.data.settings?.feedProxyMode ?? 'inherit';
+    if (mode === 'inherit') return fetchText(url, FEED_TIMEOUT_MS);
+    const runtime = this.createFeedRuntime?.() ?? await import('undici').catch((cause) => {
+      throw new Error('当前 DSH 缺少 undici 运行时，无法为 RSS 启用独立代理', { cause });
+    });
+    const route = await resolveFeedRoute({ feedProxyMode: mode, feedProxyUrl: this.store.data.settings?.feedProxyUrl ?? '' });
+    const dispatcher = await createFeedDispatcherFromRoute(route);
+    const result = await fetchFeedText(url, FEED_TIMEOUT_MS, route, runtime, dispatcher);
+    try {
+      return await readFetchText(result.response, url);
+    } finally {
+      await result.close();
+    }
   }
 
 }
@@ -536,7 +635,7 @@ export class RssService extends TypertRemoteService {
     'listChannels', 'listEntries', 'searchArticles', 'getArticle', 'getVersionContent',
     'generateVersion', 'refresh', 'listSubscriptions', 'addSubscription',
     'removeSubscription', 'updateSubscription', 'opmlPreview', 'opmlImport', 'opmlExport',
-    'setRead', 'setFavorite', 'getSettings', 'saveSettings', 'prepareChat', 'setReadingContext',
+    'setRead', 'markAllRead', 'setFavorite', 'getSettings', 'saveSettings', 'prepareChat', 'setReadingContext',
   ];
   const prototype = RssService.prototype;
   for (const name of names) {
@@ -568,6 +667,10 @@ function mergeEntries(cached, fresh) {
 
 async function fetchText(url, timeoutMs) {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' });
+  return readFetchText(response, url);
+}
+
+async function readFetchText(response, url) {
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   const contentType = response.headers.get('content-type') ?? '';
   const buffer = await response.arrayBuffer();

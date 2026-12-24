@@ -6,6 +6,7 @@ import { ReadingControls } from './ReadingAppearance.jsx';
 import { OpmlImport } from './OpmlImport.jsx';
 import { SubscriptionManager } from './SubscriptionManager.jsx';
 import { PromptManager } from './PromptManager.jsx';
+import { FEED_PROXY_MODES } from '../reading-settings.js';
 
 const TABS = [['reading', '阅读体验', BookOpen], ['sources', '订阅管理', Rss], ['prompts', '快捷提示词', Sparkles], ['about', '关于', Info]];
 
@@ -67,7 +68,7 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
           {settings && tab === 'reading' && <section aria-label="阅读设置">
             <div className="qrs-settings-intro"><h2>阅读体验</h2><p>让文章以你喜欢的节奏和样式呈现。</p></div>
             <div className="qrs-settings-card qrs-settings-reading-card">
-              <div className="qrs-settings-card-head"><h3>文章外观</h3><p>字体、版心与颜色只影响阅读视图。</p></div>
+              <div className="qrs-settings-card-head"><h3>文章外观</h3><p>字体、版心与颜色只影响阅读视图；列表密度控制订阅源栏和文章列表。</p></div>
               <ReadingControls settings={settings} onChange={change} variant="page" />
             </div>
             <div className="qrs-settings-card qrs-settings-toggle-row">
@@ -86,6 +87,36 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
               {showImport && <div className="qrs-settings-import"><OpmlImport api={api} onDone={async () => { await reloadSubscriptions(); setShowImport(false); }} /></div>}
               <SubscriptionManager api={api} subscriptions={subscriptions} onChange={setSubscriptions} notify={(text, isError) => { setMessage(text); if (isError) notify(text, true); }} />
             </div>
+            {settings && <div className="qrs-settings-card qrs-feed-network-card">
+              <div className="qrs-settings-card-head"><h3>订阅更新网络</h3><p>只控制 RSS 订阅新增、刷新和远程 OPML 获取，不改变 AI 或其他插件的网络。</p></div>
+              <div className="qrs-feed-proxy-fields">
+                <label htmlFor="qrs-feed-proxy-mode">订阅拉取代理</label>
+                <select id="qrs-feed-proxy-mode" aria-label="订阅拉取代理" value={settings.feedProxyMode ?? 'inherit'}
+                  onChange={(event) => change({ feedProxyMode: event.target.value })}>
+                  {[
+                    ['inherit', '跟随 DSH（默认）'],
+                    ['direct', '不使用代理（直连）'],
+                    ['custom', '自定义 HTTP 代理'],
+                    ['system', '使用系统代理（Windows）'],
+                  ].filter(([value]) => FEED_PROXY_MODES.includes(value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                {settings.feedProxyMode === 'custom' && <div className="qrs-feed-proxy-url">
+                  <label htmlFor="qrs-feed-proxy-url">代理地址</label>
+                  <input id="qrs-feed-proxy-url" type="url" aria-label="订阅代理地址" placeholder="http://127.0.0.1:7897"
+                    value={settings.feedProxyUrl ?? ''} onChange={(event) => change({ feedProxyUrl: event.target.value })} spellCheck="false" />
+                </div>}
+                <p className="qrs-settings-hint qrs-feed-proxy-hint">
+                  {settings.feedProxyMode === 'custom'
+                    ? '仅支持 HTTP/HTTPS 代理地址，不接受用户名或密码。需要走本机代理工具时，填写它提供的 HTTP 端口。'
+                    : settings.feedProxyMode === 'direct'
+                      ? 'RSS 后台请求将直接连接，即使 DSH 启动了环境代理也不使用。'
+                      : settings.feedProxyMode === 'system'
+                        ? '读取 Windows 当前用户的手动系统代理，并按系统代理绕过列表转发 RSS 拉取。系统代理关闭时直连；PAC 自动配置或 SOCKS 暂不支持，会明确提示。'
+                      : '沿用 DSH 的启动环境或 ~/.dsh/.env 中的代理设置；没有配置时直连。DSH 不会自动读取系统或浏览器代理。'}
+                  正文图片和图标仍由浏览器网络加载。
+                </p>
+              </div>
+            </div>}
           </section>}
           {tab === 'prompts' && <section aria-label="快捷提示词设置"><div className="qrs-settings-intro"><h2>快捷提示词</h2><p>把常用的阅读提问放在手边。</p></div><div className="qrs-settings-card"><PromptManager notify={setMessage} startAdding={startAddingPrompt} /></div></section>}
           {tab === 'about' && <section aria-label="关于 DSH RSS Reader">

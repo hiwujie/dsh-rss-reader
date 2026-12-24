@@ -3,12 +3,21 @@ export const READING_DEFAULTS = {
   readingTheme: 'auto',
   readingFont: 'serif',
   customFont: '',
+  density: 'comfortable',
   fontSize: 19,
   lineHeight: 1.9,
   textWidth: 36,
   defaultVersion: 'rewrite',
   showImages: true,
 };
+
+/** Network settings are separate so resetting reading appearance never clears a proxy choice. */
+export const FEED_NETWORK_DEFAULTS = {
+  feedProxyMode: 'inherit',
+  feedProxyUrl: '',
+};
+
+export const FEED_PROXY_MODES = ['inherit', 'direct', 'custom', 'system'];
 
 /** Theme id -> [background, foreground]; `auto` follows the host theme. */
 export const THEMES = {
@@ -17,12 +26,12 @@ export const THEMES = {
 };
 
 export const FONTS = {
-  serif: { label: '宋体', family: '"Songti SC","Noto Serif CJK SC",Georgia,serif' },
-  sans: { label: '黑体', family: 'system-ui,"PingFang SC","Noto Sans CJK SC",sans-serif' },
-  sourceHanSerif: { label: '思源宋体', family: '"Source Han Serif SC","Noto Serif CJK SC","Songti SC",serif' },
-  sourceHanSans: { label: '思源黑体', family: '"Source Han Sans SC","Noto Sans CJK SC","PingFang SC",sans-serif' },
-  wenkai: { label: '霞鹜文楷', family: '"LXGW WenKai","Kaiti SC",serif' },
-  zhenkai: { label: '朱雀仿宋', family: '"Zhuque Fangsong","Fangsong","STFangsong",serif' },
+  serif: { label: '宋体', family: '"Noto Serif SC","Noto Serif CJK SC","Source Han Serif CN","Source Han Serif SC","Songti SC","SimSun",Georgia,serif' },
+  sans: { label: '黑体', family: '"Noto Sans SC","Noto Sans CJK SC","Source Han Sans CN","Source Han Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif' },
+  sourceHanSerif: { label: '思源宋体', family: '"Source Han Serif SC","Source Han Serif CN","Noto Serif SC","Noto Serif CJK SC","Songti SC","SimSun",serif' },
+  sourceHanSans: { label: '思源黑体', family: '"Source Han Sans SC","Source Han Sans CN","Noto Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif' },
+  wenkai: { label: '霞鹜文楷', family: '"LXGW WenKai","LXGW WenKai Screen","Kaiti SC","KaiTi","STKaiti",serif' },
+  zhenkai: { label: '朱雀仿宋', family: '"Zhuque Fangsong","Fangsong","FangSong","STFangsong",serif' },
   custom: { label: '自选设备字体', family: 'serif' },
 };
 
@@ -33,6 +42,9 @@ export const TEXT_WIDTHS = [
   { value: 40, label: '偏宽 · 40 字' },
   { value: 44, label: '宽 · 44 字' },
 ];
+
+/** List density options: comfortable is the default scan size, compact the tighter legacy look. */
+export const DENSITY_OPTIONS = [['comfortable', '舒适'], ['compact', '紧凑']];
 
 /** Resolve the CSS font stack for one settings object. */
 export function fontStack(settings) {
@@ -55,8 +67,27 @@ export function validateSettings(patch = {}) {
       if (!Object.hasOwn(FONTS, value)) throw new Error('无效字体');
     } else if (key === 'defaultVersion') {
       if (!['original', 'translation', 'rewrite'].includes(value)) throw new Error('无效默认版本');
+    } else if (key === 'feedProxyMode') {
+      if (!FEED_PROXY_MODES.includes(value)) throw new Error('无效订阅代理模式');
+      result[key] = value;
+    } else if (key === 'feedProxyUrl') {
+      if (typeof value !== 'string' || value.length > 500) throw new Error('代理地址格式无效');
+      const trimmed = value.trim();
+      if (trimmed === '') {
+        result[key] = '';
+        continue;
+      }
+      let url;
+      try { url = new URL(trimmed); } catch { throw new Error('代理地址格式无效'); }
+      if (!['http:', 'https:'].includes(url.protocol)) throw new Error('代理地址只支持 HTTP/HTTPS');
+      if (url.username || url.password) throw new Error('代理地址不能包含用户名或密码');
+      if (url.pathname !== '/' || url.search || url.hash) throw new Error('代理地址只填写协议、主机和端口');
+      result[key] = url.href.replace(/\/$/, '');
+      continue;
     } else if (key === 'customFont') {
       if (typeof value !== 'string' || value.length > 100) throw new Error('自选字体名最长 100 字符');
+    } else if (key === 'density') {
+      if (!DENSITY_OPTIONS.some(([option]) => option === value)) throw new Error('无效列表密度');
     } else if (['fontSize', 'lineHeight', 'textWidth'].includes(key)) {
       const ranges = { fontSize: [14, 32], lineHeight: [1.5, 2.4], textWidth: [28, 44] };
       const [min, max] = ranges[key];

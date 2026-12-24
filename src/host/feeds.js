@@ -126,7 +126,7 @@ function normalizeItem(node, isAtom, feedUrl) {
  * Parse one feed document into entries plus the feed's own metadata.
  * @param {string} xmlText - raw feed XML (≤ 5 MB, DTD-free).
  * @param {string} feedUrl - subscription URL, part of the stable entry id.
- * @returns {{title: string, link?: string, description?: string, entries: object[]}}
+ * @returns {{title: string, link?: string, siteUrl?: string, iconUrl?: string, description?: string, entries: object[]}}
  */
 export function parseFeed(xmlText, feedUrl) {
   const root = parseXml(xmlText);
@@ -167,12 +167,42 @@ export function parseFeed(xmlText, feedUrl) {
     entries.push(entry);
     if (entries.length >= MAX_ENTRIES_KEPT) break;
   }
+  const siteUrl = safeHttpUrl(link, feedUrl);
+  // Prefer an icon the publisher declares. Do not probe the site or a
+  // third-party favicon service: missing icons use the reader's own fallback.
+  let declaredIcon;
+  if (atomFeed) {
+    const icon = find(atomFeed, 'icon') ?? find(atomFeed, 'logo');
+    if (icon) declaredIcon = textOf(icon).trim();
+  } else if (channel) {
+    const image = find(channel, 'image');
+    if (image) {
+      const urlNode = find(image, 'url');
+      declaredIcon = (urlNode ? textOf(urlNode) : attrOf(image, 'href') ?? '').trim();
+    }
+  }
+  const iconUrl = declaredIcon ? safeHttpUrl(declaredIcon, siteUrl ?? feedUrl) : undefined;
   return {
     title: title || feedUrl,
     link,
+    ...(siteUrl ? { siteUrl } : {}),
+    ...(iconUrl ? { iconUrl } : {}),
     description,
     entries,
   };
+}
+
+/** Resolve an optional publisher URL without allowing credentials or non-HTTP schemes. */
+function safeHttpUrl(value, base) {
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  try {
+    const url = new URL(value.trim(), base);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return undefined;
+    url.hash = '';
+    return url.href;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
