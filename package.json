@@ -1,7 +1,7 @@
 {
   "name": "dsh-rss-reader",
   "description": "DSH RSS Reader for DeepSeek Harness: personal RSS/Atom subscriptions, a reading panel, AI companion, and agent tools",
-  "version": "0.3.3",
+  "version": "0.3.6",
   "private": true,
   "license": "GPL-3.0-only",
   "engines": {
@@ -21,7 +21,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node tests/smoke.mjs && node tests/article-context.mjs && node tests/reading-scope.mjs && node tests/video.mjs && node tests/platform.mjs && node tests/video-player.mjs && node tests/video-player-client.mjs && node tests/reading-version.mjs && node tests/render.mjs && node tests/typography.mjs && node tests/list-density.mjs && node tests/feed-network.mjs && node tests/channels.mjs && node tests/harness-integration.mjs && node tests/companion-draft.mjs && node tests/request-cache.mjs && node tests/list-window.mjs && node tests/body-store.mjs && node tests/progressive-loading.mjs",
+    "test": "node tests/smoke.mjs && node tests/article-context.mjs && node tests/reading-scope.mjs && node tests/video.mjs && node tests/platform.mjs && node tests/video-player.mjs && node tests/video-player-client.mjs && node tests/reading-version.mjs && node tests/render.mjs && node tests/typography.mjs && node tests/list-density.mjs && node tests/feed-network.mjs && node tests/channels.mjs && node tests/feed-content.mjs && node tests/harness-integration.mjs && node tests/companion-draft.mjs && node tests/request-cache.mjs && node tests/list-window.mjs && node tests/body-store.mjs && node tests/progressive-loading.mjs",
     "prepack": "npm run build && node scripts/verify-package.mjs",
     "check": "npm run build && npm test && node scripts/verify-package.mjs && node scripts/check-dsh-compat.mjs"
   },

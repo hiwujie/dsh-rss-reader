@@ -228,6 +228,44 @@ export class RssStore {
     return body === undefined ? { ...metadata } : { ...metadata, html: body };
   }
 
+  /**
+   * Keep an already-opened article in step with a refreshed feed entry.
+   * Read/favorite state and the recent-reading order live elsewhere and stay
+   * untouched, so a refresh never looks like a new open.
+   */
+  async refreshCachedArticle(entry) {
+    const existing = this.data.articles[entry.key];
+    if (!existing) return false;
+    let changed = false;
+    let bodyChanged = false;
+    if ('channelKey' in existing && existing.channelKey === existing.channelName && entry.channelName !== undefined) {
+      existing.channelKey = entry.channelName;
+    }
+    for (const field of ['id', 'title', 'author', 'publishedAt', 'url', 'image', 'audio', 'videoUrl', 'summary', 'truncated', 'channelName']) {
+      const value = entry[field];
+      if (value === undefined) {
+        if (field in existing) {
+          delete existing[field];
+          changed = true;
+        }
+      } else if (existing[field] !== value) {
+        existing[field] = value;
+        changed = true;
+      }
+    }
+    if (typeof entry.html === 'string') {
+      await this.bodies.load();
+      if (this.bodies.bodies.get(entry.key) !== entry.html) {
+        this.bodies.set(entry.key, entry.html);
+        changed = true;
+        bodyChanged = true;
+      }
+    }
+    if (changed) this.touch();
+    if (bodyChanged) this.bodies.touch();
+    return changed;
+  }
+
   trimArticles() {
     const pinned = new Set([...Object.keys(this.data.favorites), ...this.data.recent.slice(-40), ...(this.data.annotations ?? []).filter(n => !n.deletedAt).map(n => n.key)]);
     const keys = Object.keys(this.data.articles);

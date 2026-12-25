@@ -9,6 +9,7 @@ import { WandSparkles } from 'lucide-react';
 const PATHS = {
   'chevron-down': ['m6 9 6 6 6-6'],
   'chevron-up': ['m18 15-6-6-6 6'],
+  'arrow-left': ['M19 12H5', 'm12 19-7-7 7-7'],
   plus: ['M12 5v14', 'M5 12h14'],
   x: ['M18 6 6 18', 'M6 6l12 12'],
   search: ['M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16', 'm21 21-4.3-4.3'],

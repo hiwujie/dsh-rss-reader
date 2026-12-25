@@ -36,7 +36,7 @@ cd dsh-rss-reader
 npm ci
 npm run build
 npm pack
-dsh plugin --profile <profile> add dsh-rss-reader-0.3.3.tgz
+dsh plugin --profile <profile> add dsh-rss-reader-0.3.6.tgz
 ```
 
 开发时：

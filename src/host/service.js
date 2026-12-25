@@ -7,7 +7,7 @@
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol';
 import { RssStore } from './store.js';
 import { FEED_NETWORK_DEFAULTS, READING_DEFAULTS, validateSettings } from '../reading-settings.js';
-import { buildOpml, hashKey, parseFeed, parseOpml } from './feeds.js';
+import { buildOpml, ensureEntryTitle, hashKey, parseFeed, parseOpml } from './feeds.js';
 import { htmlToText } from './sanitize.js';
 import { chooseReadingContextVersion } from './reading-context-version.js';
 import { readingMaterial, readingScopeInstruction } from '../reading-scope.js';
@@ -354,7 +354,8 @@ export class RssService extends TypertRemoteService {
       sub.lastError = undefined;
       sub.status = 'ok';
       const fresh = parsed.entries.map((entry) => ({ ...entry, channelName: sub.name }));
-      sub.entries = mergeEntries(sub.entries ?? [], fresh);
+      sub.entries = mergeEntries(sub.entries ?? [], fresh).map(ensureEntryTitle);
+      for (const entry of sub.entries) await this.store.refreshCachedArticle?.(entry);
       this.store.touch();
       return fresh.length;
     } catch (error) {

@@ -27,7 +27,7 @@ function storedUnreadOnly() {
  * are separate buttons, so a group can be inspected without replacing the
  * current reading list. Narrow layouts hide this tree and use ChannelPicker.
  */
-export function SourceNav({ channels, current, onSelect, onAdd, onDiscover, onManage }) {
+export function SourceNav({ channels, current, onSelect, onAdd, onDiscover, onManage, onFeedContextMenu }) {
   const [collapsed, setCollapsed] = useState(storedCollapsed);
   const [onlyUnread, setOnlyUnread] = useState(storedUnreadOnly);
   const all = channels.find((item) => item.key === 'all');
@@ -74,6 +74,7 @@ export function SourceNav({ channels, current, onSelect, onAdd, onDiscover, onMa
     const active = channel.key === current;
     return <button key={channel.key} type="button" className={`qrs-source-row${nested ? ' is-feed' : ''}${active ? ' is-active' : ''}`}
       aria-current={active ? 'true' : undefined} title={`${channel.name} · ${count} 篇未读`}
+      onContextMenu={channel.kind === 'feed' && onFeedContextMenu ? (event) => onFeedContextMenu(channel, event) : undefined}
       onClick={() => onSelect(channel.key)}>
       <ChannelMark channel={channel} size={22} />
       <span className="qrs-source-name">{channel.name}</span>

@@ -5,44 +5,79 @@
  */
 import { createHash } from 'node:crypto';
 import { attrOf, childrenOf, find, findAll, localName, parseXml, textOf } from './xml.js';
-import { firstImageUrl, sanitizeHtml } from './sanitize.js';
+import { decodeHtmlEntities, firstImageUrl, htmlToText, sanitizeHtml } from './sanitize.js';
 
 const MAX_BODY_CHARS = 100_000;
 const MAX_ENTRIES_INSPECTED = 200;
 const MAX_ENTRIES_KEPT = 50;
 const MAX_BODY_BYTES_TOTAL = 1_000_000;
+const MAX_TITLE_CHARS = 80;
+const MAX_SUMMARY_CHARS = 180;
+const EXTENSION_PREFIXES = new Set(['media', 'itunes']);
 
 export function hashKey(...parts) {
   return createHash('sha256').update(parts.join('\u0000'), 'utf8').digest('hex').slice(0, 32);
 }
 
+function tagPrefix(tag) {
+  const colon = tag.indexOf(':');
+  return colon === -1 ? '' : tag.slice(0, colon).toLowerCase();
+}
+
+function serializeHtmlNode(node) {
+  if (typeof node === 'string') return escapeHtml(node);
+  const attrs = Object.entries(node.attrs ?? {})
+    .map(([name, value]) => ` ${name}="${escapeHtml(value).replace(/"/g, '&quot;')}"`)
+    .join('');
+  return `<${node.tag}${attrs}>${node.children.map(serializeHtmlNode).join('')}</${node.tag}>`;
+}
+
+/**
+ * Atom HTML sometimes embeds real XML child elements instead of escaping
+ * them. textOf would flatten that subtree, so serialize it back for the
+ * sanitizer. CDATA / escaped markup remain plain strings and keep their path.
+ */
+function markupOf(node) {
+  return node.children.some((child) => typeof child !== 'string')
+    ? node.children.map(serializeHtmlNode).join('')
+    : textOf(node);
+}
+
+/** A core entry field must be a direct child, not a media/extension field or nested HTML. */
+function coreChild(node, wanted) {
+  return childrenOf(node, wanted).find((child) => !EXTENSION_PREFIXES.has(tagPrefix(child.tag)));
+}
+
 /** Pick the article URL from a normalized entry node. */
 function linkOf(node, isAtom) {
+  const links = childrenOf(node, 'link').filter((child) => !EXTENSION_PREFIXES.has(tagPrefix(child.tag)));
   if (isAtom) {
-    for (const link of childrenOf(node, 'link')) {
+    for (const link of links) {
       const rel = attrOf(link, 'rel');
       const href = attrOf(link, 'href');
       if (href && (rel === undefined || rel === 'alternate')) return href;
     }
-    return attrOf(find(node, 'link'), 'href');
+    return attrOf(links[0], 'href');
   }
-  const link = find(node, 'link');
+  const link = links[0];
   const text = textOf(link).trim();
   if (text !== '') return text;
-  return attrOf(find(node, 'link'), 'href');
+  return attrOf(link, 'href');
 }
 
 function contentOf(node, isAtom) {
-  const encoded = find(node, 'encoded'); // content:encoded
-  const content = find(node, 'content');
-  if (isAtom && content) {
-    const type = attrOf(content, 'type') ?? 'text';
-    const body = textOf(content);
-    return type.includes('html') || type.includes('xhtml') ? body : `<p>${escapeHtml(body)}</p>`;
+  const encoded = coreChild(node, 'encoded'); // content:encoded
+  if (encoded) return markupOf(encoded);
+  const content = coreChild(node, 'content');
+  if (content) {
+    if (isAtom) {
+      const type = attrOf(content, 'type') ?? 'text';
+      const body = textOf(content);
+      return type.includes('html') || type.includes('xhtml') ? markupOf(content) : `<p>${escapeHtml(body)}</p>`;
+    }
+    return markupOf(content);
   }
-  if (encoded) return textOf(encoded);
-  if (content) return textOf(content);
-  const description = find(node, 'description') ?? find(node, 'summary');
+  const description = coreChild(node, 'description') ?? coreChild(node, 'summary');
   return description ? textOf(description) : '';
 }
 
@@ -60,6 +95,62 @@ export function excerptOf(html, limit = 180) {
     .replace(/\s+/g, ' ')
     .trim();
   return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
+}
+
+function normalizedText(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function cappedText(text, limit = MAX_SUMMARY_CHARS) {
+  const chars = Array.from(text);
+  if (chars.length <= limit) return text;
+  return `${chars.slice(0, limit).join('').trimEnd()}…`;
+}
+
+function splitTitleLine(line) {
+  const chars = Array.from(line);
+  if (chars.length <= MAX_TITLE_CHARS) return { title: line, rest: '' };
+  const head = chars.slice(0, MAX_TITLE_CHARS).join('');
+  const lastSpace = head.lastIndexOf(' ');
+  const cut = lastSpace >= Math.floor(MAX_TITLE_CHARS * 0.6) ? lastSpace : MAX_TITLE_CHARS;
+  return {
+    title: `${chars.slice(0, cut).join('').trimEnd()}…`,
+    rest: chars.slice(cut).join('').trim(),
+  };
+}
+
+function imageAltOf(html) {
+  for (const match of html.matchAll(/<img\b[^>]*\balt="([^"]*)"/gi)) {
+    const alt = normalizedText(decodeHtmlEntities(match[1]));
+    if (alt) return alt;
+  }
+  return '';
+}
+
+/**
+ * Some feeds (Mastodon account feeds, for example) publish body text without
+ * an item title. Derive a readable one without changing the stored body.
+ */
+function titleFromContent(html, mediaTitle, hasImage) {
+  const lines = htmlToText(html, 10_000)
+    .split('\n')
+    .map(normalizedText)
+    .filter(Boolean);
+  if (lines.length > 0) {
+    const first = splitTitleLine(lines[0]);
+    const rest = normalizedText([first.rest, ...lines.slice(1)].filter(Boolean).join(' '));
+    return { title: first.title, summary: rest ? cappedText(rest) : '' };
+  }
+  const fallback = normalizedText(mediaTitle) || imageAltOf(html);
+  if (fallback) return { title: splitTitleLine(fallback).title, summary: '' };
+  return { title: hasImage ? '图片动态' : '无标题动态', summary: '' };
+}
+
+/** Backfill entries cached before untitled posts gained a generated title. */
+export function ensureEntryTitle(entry) {
+  if (entry.title && entry.title !== '(untitled)') return entry;
+  const generated = titleFromContent(entry.html ?? '', '', Boolean(entry.image || /<img\b/i.test(entry.html ?? '')));
+  return { ...entry, title: generated.title, summary: generated.summary };
 }
 
 function mediaAssetOf(node) {
@@ -98,25 +189,28 @@ function authorOf(node) {
 }
 
 function normalizeItem(node, isAtom, feedUrl) {
-  const title = textOf(find(node, 'title')).trim();
+  const explicitTitle = textOf(coreChild(node, 'title')).trim();
   const link = linkOf(node, isAtom);
-  const id = textOf(isAtom ? find(node, 'id') : find(node, 'guid')).trim() || link || `${title}|${dateOf(node, isAtom) ?? ''}`;
-  if (title === '' && !link) return undefined;
   const rawHtml = contentOf(node, isAtom);
   const asset = mediaAssetOf(node);
   const html = sanitizeHtml(rawHtml, { baseUrl: link, maxLength: MAX_BODY_CHARS });
+  const mediaTitle = textOf(findAll(node, 'title').find((child) => tagPrefix(child.tag) === 'media'));
+  const generated = explicitTitle ? undefined : titleFromContent(html, mediaTitle, Boolean(asset.image || /<img\b/i.test(html)));
+  const title = explicitTitle || generated?.title || '';
+  if (title === '' && !link) return undefined;
+  const id = textOf(isAtom ? find(node, 'id') : find(node, 'guid')).trim() || link || `${title}|${dateOf(node, isAtom) ?? ''}`;
   const key = `feed:${hashKey(feedUrl, id)}`;
   return {
     key,
     id,
-    title: title || '(untitled)',
+    title: title || '无标题动态',
     titleZh: undefined,
     author: authorOf(node),
     publishedAt: dateOf(node, isAtom),
     url: link,
     image: asset.image ?? firstImageUrl(html, link),
     audio: asset.audio,
-    summary: excerptOf(html),
+    summary: generated ? generated.summary : excerptOf(html),
     html,
     truncated: rawHtml.length > MAX_BODY_CHARS,
   };
