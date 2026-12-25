@@ -88,6 +88,8 @@ let delayNextArticle = false;
 let unblockArticle;
 let renamedChannelName = '测试源';
 let renamedSubscriptionName = '透明创业实验';
+let currentSourceGroup = 'AI 与技术';
+const knownGroups = new Set([currentSourceGroup]);
 let feedRemoved = false;
 let failUpdate = false;
 let failRemove = false;
@@ -106,7 +108,13 @@ const api = new Proxy({}, {
       }
       if (name === 'updateSubscription') {
         if (failUpdate) return Promise.reject(new Error('测试写入失败'));
-        if (args[0]?.id === 'abc') { renamedChannelName = args[0].name; renamedSubscriptionName = args[0].name; }
+        if (args[0]?.id === 'abc') {
+          if (typeof args[0].name === 'string') { renamedChannelName = args[0].name; renamedSubscriptionName = args[0].name; }
+          if (typeof args[0].group === 'string') {
+            currentSourceGroup = args[0].group;
+            if (currentSourceGroup) knownGroups.add(currentSourceGroup);
+          }
+        }
         return Promise.resolve({ id: args[0]?.id, name: args[0]?.name });
       }
       if (name === 'removeSubscription') {
@@ -116,13 +124,13 @@ const api = new Proxy({}, {
       }
       if (name === 'listChannels') return Promise.resolve({ channels: [
         { key: 'all', kind: 'aggregate', name: '全部订阅', articleCount: ARTICLES.length, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, total: 0 },
-        { key: 'group:AI 与技术', kind: 'aggregate', name: 'AI 与技术', articleCount: ARTICLES.length, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, total: 0 },
-        ...(feedRemoved ? [] : [{ key: 'feed:abc', kind: 'feed', name: renamedChannelName, group: 'AI 与技术', url: 'https://example.org/rss', unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, articleCount: ARTICLES.length, total: ARTICLES.length }]),
+        ...[...knownGroups].map((name) => ({ key: `group:${name}`, kind: 'aggregate', name, articleCount: !feedRemoved && currentSourceGroup === name ? ARTICLES.length : 0, unread: !feedRemoved && currentSourceGroup === name ? [...readState.values()].filter((read) => !read).length : 0, favoriteCount: !feedRemoved && currentSourceGroup === name ? [...favoriteState.values()].filter(Boolean).length : 0, total: 0 })),
+        ...(feedRemoved ? [] : [{ key: 'feed:abc', kind: 'feed', name: renamedChannelName, group: currentSourceGroup || undefined, url: 'https://example.org/rss', unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, articleCount: ARTICLES.length, total: ARTICLES.length }]),
         { key: 'feed:featured', kind: 'feed', name: '潮流周刊 · Tw93', url: 'https://weekly.tw93.fun/rss.xml', iconUrl: 'https://example.org/cover.png', unread: 0, favoriteCount: 0, articleCount: 0, total: 0 },
       ] });
       if (name === 'getSettings') return Promise.resolve({ settings: { defaultVersion: 'original', fontSize: 19, lineHeight: 1.9, textWidth: 36, readingFont: 'serif', readingTheme: 'auto', showImages: true, aiAssist: true, feedProxyMode: 'inherit', feedProxyUrl: '' } });
       if (name === 'listSubscriptions') return Promise.resolve({ subscriptions: [
-        ...(feedRemoved ? [] : [{ id: 'abc', name: renamedSubscriptionName, url: 'https://blog.t9t.io/atom.xml', group: 'AI 与技术', addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 2 }]),
+        ...(feedRemoved ? [] : [{ id: 'abc', name: renamedSubscriptionName, url: 'https://blog.t9t.io/atom.xml', group: currentSourceGroup, addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 2 }]),
         { id:'featured', name:'潮流周刊 · Tw93', url:'https://weekly.tw93.fun/rss.xml', group: '', addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 0 },
       ] });
       if (name === 'listEntries') return Promise.resolve(args[0]?.cursor
@@ -456,22 +464,22 @@ const proxyMode = container.querySelector('select[aria-label="订阅拉取代理
 if (!proxyMode || proxyMode.value !== 'inherit' || proxyMode.options.length !== 4 || ![...proxyMode.options].some(option => option.value === 'system')) throw new Error('subscription proxy setting missing, lacks system mode or does not default to DSH');
 Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'system');
 proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-await tick();
+await tick(); await tick();
 if (!container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('Windows 当前用户的手动系统代理') || container.querySelector('input[aria-label="订阅代理地址"]')) throw new Error('system proxy guidance missing or shows custom input');
 Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'custom');
 proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-await tick();
+await tick(); await tick();
 const proxyUrl = container.querySelector('input[aria-label="订阅代理地址"]');
 if (!proxyUrl || !container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('HTTP 端口')) throw new Error('custom proxy input or guidance missing');
 Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(proxyUrl, 'http://127.0.0.1:7897');
 proxyUrl.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
 Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'direct');
 proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-await tick();
+await tick(); await tick();
 if (container.querySelector('input[aria-label="订阅代理地址"]') || !container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('直接连接')) throw new Error('direct proxy guidance missing');
 Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(proxyMode, 'inherit');
 proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
-await tick();
+await tick(); await tick();
 if (!container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('DSH 不会自动读取系统或浏览器代理')) throw new Error('proxy setting should state DSH environment behavior');
 container.querySelector('button[aria-label="编辑 透明创业实验"]').click();
 await tick();
@@ -620,8 +628,8 @@ let opened = await openFeedMenu(1020, 760);
 if (!opened.context.defaultPrevented) throw new Error('personal source context menu did not suppress the browser menu');
 let contextMenu = container.querySelector('.qrs-context-menu');
 const contextLabels = [...contextMenu.querySelectorAll('button')].map((node) => node.textContent.trim());
-if (JSON.stringify(contextLabels) !== JSON.stringify(['订阅源属性', '取消关注', '重命名订阅源', '管理订阅源'])) throw new Error(`source context menu must contain exactly four items in order: ${contextLabels.join(', ')}`);
-if (parseFloat(contextMenu.style.left) > 1024 - 210 || parseFloat(contextMenu.style.top) > 768 - 160) throw new Error('source context menu was not clamped inside the viewport');
+if (JSON.stringify(contextLabels) !== JSON.stringify(['订阅源属性', '取消关注', '重命名订阅源', '移动到文件夹', '管理订阅源'])) throw new Error(`source context menu must contain exactly five items in order: ${contextLabels.join(', ')}`);
+if (parseFloat(contextMenu.style.left) > 1024 - 210 || parseFloat(contextMenu.style.top) > 768 - 196) throw new Error('source context menu was not clamped inside the viewport');
 if (parseFloat(contextMenu.style.left) < 0 || parseFloat(contextMenu.style.top) < 0) throw new Error('source context menu moved outside the viewport');
 await pressEscape();
 if (container.querySelector('.qrs-context-menu')) throw new Error('Escape did not dismiss the source context menu');
@@ -672,6 +680,63 @@ for (let i = 0; i < 5; i += 1) await tick();
 if (!feedRow()?.textContent.includes('我的测试源')) throw new Error('successful rename did not update the source tree');
 if (!apiArgs.some((call) => call.name === 'updateSubscription' && call.args[0]?.id === 'abc' && call.args[0]?.name === '我的测试源')) throw new Error('rename did not send the canonical subscription id and new name');
 
+const setSelect = (select, value) => {
+  Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(select, value);
+  select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+};
+const moveButton = () => [...sourceDialog.querySelectorAll('button')].find((node) => node.textContent.trim() === '移动到此处');
+await openFeedMenu();
+contextItem('移动到文件夹').click();
+await tick();
+sourceDialog = container.querySelector('[role="dialog"][aria-label="移动到文件夹"]');
+let folderSelect = sourceDialog.querySelector('select[aria-label="目标文件夹"]');
+if (!sourceDialog || !folderSelect || folderSelect.value !== 'AI 与技术' || !folderSelect.textContent.includes('未分组') || !folderSelect.textContent.includes('新建文件夹…')) throw new Error('move dialog should show the current folder, ungrouped, existing and new-folder choices');
+if (!moveButton().disabled) throw new Error('moving to the current folder should be disabled');
+const newFolderOption = [...folderSelect.options].find((option) => option.textContent === '新建文件夹…').value;
+setSelect(folderSelect, newFolderOption);
+await tick();
+const newFolderInput = sourceDialog.querySelector('input[aria-label="新文件夹名称"]');
+if (!newFolderInput || !moveButton().disabled) throw new Error('choosing a new folder should require a nonblank name');
+setValue(newFolderInput, 'reference');
+await tick();
+failUpdate = true;
+moveButton().click();
+await tick(); await tick();
+if (!sourceDialog.querySelector('[role="alert"]')?.textContent.includes('移动失败') || !feedRow().closest('.qrs-source-group')?.textContent.includes('AI 与技术') || feedRow().closest('.qrs-source-group')?.textContent.includes('reference')) throw new Error('failed folder move must report the error and keep the old folder');
+failUpdate = false;
+moveButton().click();
+for (let i = 0; i < 6; i += 1) await tick();
+if (!feedRow()?.closest('.qrs-source-group')?.textContent.includes('reference')) throw new Error('moving to a new folder did not re-group the source');
+if (!apiArgs.some((call) => call.name === 'updateSubscription' && call.args[0]?.id === 'abc' && call.args[0]?.group === 'reference' && call.args[0]?.name === undefined)) throw new Error('new-folder move should update only the target group');
+
+await openFeedMenu();
+contextItem('移动到文件夹').click();
+await tick();
+sourceDialog = container.querySelector('[role="dialog"][aria-label="移动到文件夹"]');
+folderSelect = sourceDialog.querySelector('select[aria-label="目标文件夹"]');
+if (![...folderSelect.options].some((option) => option.value === 'AI 与技术') || ![...folderSelect.options].some((option) => option.value === 'reference')) throw new Error('move dialog does not list both existing folders after regrouping');
+setSelect(folderSelect, 'AI 与技术');
+await tick();
+moveButton().click();
+for (let i = 0; i < 6; i += 1) await tick();
+if (!feedRow()?.closest('.qrs-source-group')?.textContent.includes('AI 与技术')) throw new Error('moving to an existing folder did not update the source tree');
+
+await openFeedMenu();
+contextItem('移动到文件夹').click();
+await tick();
+sourceDialog = container.querySelector('[role="dialog"][aria-label="移动到文件夹"]');
+folderSelect = sourceDialog.querySelector('select[aria-label="目标文件夹"]');
+setSelect(folderSelect, [...folderSelect.options].find((option) => option.textContent === '新建文件夹…').value);
+await tick();
+setValue(sourceDialog.querySelector('input[aria-label="新文件夹名称"]'), 'AI 与技术');
+await tick();
+if (!sourceDialog.querySelector('[role="alert"]')?.textContent.includes('已存在') || !moveButton().disabled) throw new Error('duplicate new-folder name should be rejected inline');
+setSelect(folderSelect, '');
+await tick();
+moveButton().click();
+for (let i = 0; i < 6; i += 1) await tick();
+if (!feedRow()?.closest('.qrs-source-ungrouped') || feedRow().closest('.qrs-source-group')) throw new Error('moving to ungrouped did not place the source in the ungrouped section');
+
 await openFeedMenu();
 contextItem('取消关注').click();
 await tick();
@@ -693,7 +758,7 @@ for (let i = 0; i < 6; i += 1) await tick();
 if (feedRow()) throw new Error('confirmed unfollow did not remove the source');
 if (localStorage.getItem('qrs.channel') !== 'all') throw new Error('removing the active source did not return to all subscriptions');
 if (container.querySelector('.qrs-article')) throw new Error('removing the active source left its article on screen');
-console.log('SOURCE MENU OK — four actions, properties, rename validation/error, unfollow confirm/error and context dismissal');
+console.log('SOURCE MENU OK — five actions, properties, rename, folder move validation/errors/regrouping, unfollow confirm/error and context dismissal');
 
 console.log('CLIENT RENDER TESTS PASSED');
 process.exit(0);

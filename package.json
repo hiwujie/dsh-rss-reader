@@ -1,7 +1,7 @@
 {
   "name": "dsh-rss-reader",
   "description": "DSH RSS Reader for DeepSeek Harness: personal RSS/Atom subscriptions, a reading panel, AI companion, and agent tools",
-  "version": "0.3.6",
+  "version": "0.3.8",
   "private": true,
   "license": "GPL-3.0-only",
   "engines": {

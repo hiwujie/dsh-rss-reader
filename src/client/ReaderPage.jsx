@@ -21,7 +21,7 @@ import { VideoPlayer } from './VideoPlayer.jsx';
 import { MediaDock } from './MediaDock.jsx';
 import { quoteRange, selectedPassage } from './selection.js';
 import { AskArticle } from './AskArticle.jsx';
-import { SourceContextMenu, SourcePropertiesDialog, RenameSubscriptionDialog, UnfollowSubscriptionDialog } from './SourceContextMenu.jsx';
+import { SourceContextMenu, SourcePropertiesDialog, RenameSubscriptionDialog, MoveSubscriptionDialog, UnfollowSubscriptionDialog } from './SourceContextMenu.jsx';
 import { articleAudioUrl, articleVideoEmbed } from '../video.js';
 import { printArticle } from './print-article.js';
 import REFINEMENTS from './refinements.css';
@@ -783,6 +783,10 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     ?? { key: activeArticle.article.channelKey || 'feed:article', name: activeArticle.article.channelName ?? '' } : undefined;
 
   const sourceIdOf = (channel) => channel?.key?.startsWith('feed:') ? channel.key.slice('feed:'.length) : undefined;
+  const sourceFolders = [...new Set(channels
+    .filter((item) => item.kind === 'aggregate' && item.key.startsWith('group:'))
+    .map((item) => item.name)
+    .filter(Boolean))].sort((left, right) => left.localeCompare(right, 'zh-CN'));
   const openSourceMenu = (channel, event) => {
     if (channel?.kind !== 'feed' || !sourceIdOf(channel)) return;
     event.preventDefault();
@@ -829,6 +833,16 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     await Promise.all([loadChannels(), loadPage(undefined, true)]);
     await reloadOpenArticle();
     notify('订阅源已重命名');
+  };
+
+  const moveSource = async (group) => {
+    const subscription = sourceDialog?.subscription;
+    if (!subscription) return;
+    await api.updateSubscription({ id: subscription.id, group });
+    setSourceDialog(null);
+    await Promise.all([loadChannels(), loadPage(undefined, true)]);
+    await reloadOpenArticle();
+    notify(group ? `已移动到文件夹「${group}」` : '已移出文件夹');
   };
 
   const unfollowSource = async () => {
@@ -1101,10 +1115,12 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
           onProperties={() => void openSourceProperties(menu.channel)}
           onUnfollow={() => openSourceDialog('unfollow', menu.channel)}
           onRename={() => openSourceDialog('rename', menu.channel)}
+          onMove={() => openSourceDialog('move', menu.channel)}
           onManage={() => { setMenu(null); setSettingsEntry({ tab:'sources', addPrompt:false }); setDialog('settings'); }} />
       )}
       {sourceDialog?.kind === 'properties' && <SourcePropertiesDialog subscription={sourceDialog.subscription} channel={sourceDialog.channel} onClose={() => setSourceDialog(null)} />}
       {sourceDialog?.kind === 'rename' && <RenameSubscriptionDialog subscription={sourceDialog.subscription} onClose={() => setSourceDialog(null)} onSubmit={renameSource} />}
+      {sourceDialog?.kind === 'move' && <MoveSubscriptionDialog subscription={sourceDialog.subscription} folders={sourceFolders} onClose={() => setSourceDialog(null)} onSubmit={moveSource} />}
       {sourceDialog?.kind === 'unfollow' && <UnfollowSubscriptionDialog subscription={sourceDialog.subscription} onClose={() => setSourceDialog(null)} onConfirm={unfollowSource} />}
       {dialog === 'discover' && <Discover api={api} onClose={() => setDialog(undefined)} onAdded={loadChannels} onRead={(key) => {setDialog(undefined);selectChannel(key);}} />}
       {dialog === 'add' && <AddFeedDialog api={api} onClose={() => setDialog(undefined)} onDone={async () => { await loadChannels(); await loadPage(undefined, true); }} notify={notify} />}

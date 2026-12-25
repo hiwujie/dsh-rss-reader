@@ -22,10 +22,13 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
     void Promise.all([api.getSettings(), api.listSubscriptions()]).then(([preferences, feeds]) => {
       if (!cancelled) { setSettings(preferences.settings); setSubscriptions(feeds.subscriptions); }
     }).catch(error => { if (!cancelled) setMessage(`读取设置失败：${error?.message ?? String(error)}`); });
+    return () => { cancelled = true; };
+  }, [api]);
+  useEffect(() => {
     const onKey = event => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
-    return () => { cancelled = true; window.removeEventListener('keydown', onKey); };
-  }, [api, onClose]);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   const change = patch => setSettings(previous => ({ ...previous, ...patch }));
   const reloadSubscriptions = async () => {
     const list = await api.listSubscriptions();

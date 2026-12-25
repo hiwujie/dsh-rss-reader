@@ -5,17 +5,18 @@ const MENU_ITEMS = [
   ['properties', '订阅源属性'],
   ['unfollow', '取消关注'],
   ['rename', '重命名订阅源'],
+  ['move', '移动到文件夹'],
   ['manage', '管理订阅源'],
 ];
 
 /** Fixed-position source menu, kept outside the scroll container so it is never clipped. */
-export function SourceContextMenu({ menuRef, channel, x, y, onProperties, onUnfollow, onRename, onManage }) {
+export function SourceContextMenu({ menuRef, channel, x, y, onProperties, onUnfollow, onRename, onMove, onManage }) {
   const [position, setPosition] = useState({ left: x, top: y });
 
   useLayoutEffect(() => {
     const rect = menuRef.current?.getBoundingClientRect();
     const width = rect?.width || 210;
-    const height = rect?.height || 160;
+    const height = rect?.height || 196;
     const margin = 8;
     setPosition({
       left: Math.max(margin, Math.min(x, window.innerWidth - width - margin)),
@@ -23,7 +24,7 @@ export function SourceContextMenu({ menuRef, channel, x, y, onProperties, onUnfo
     });
   }, [menuRef, x, y]);
 
-  const handlers = { properties: onProperties, unfollow: onUnfollow, rename: onRename, manage: onManage };
+  const handlers = { properties: onProperties, unfollow: onUnfollow, rename: onRename, move: onMove, manage: onManage };
   return <div ref={menuRef} className="qrs-menu qrs-context-menu" role="menu" aria-label={`${channel.name} 的操作`}
     style={{ left: position.left, top: position.top }}>
     {MENU_ITEMS.map(([kind, label]) => <button key={kind} type="button" role="menuitem" onClick={handlers[kind]}>{label}</button>)}
@@ -34,7 +35,8 @@ function Modal({ label, onClose, onSubmit, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
-    const first = ref.current?.querySelector('input, textarea, select, button');
+    const first = ref.current?.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled])')
+      ?? ref.current?.querySelector('button');
     first?.focus?.();
     return () => { if (previous?.isConnected) previous.focus?.(); };
   }, []);
@@ -97,6 +99,52 @@ export function RenameSubscriptionDialog({ subscription, onClose, onSubmit }) {
     <div className="qrs-subscription-editor-actions">
       <button type="button" onClick={onClose} disabled={busy}>取消</button>
       <button type="submit" disabled={busy || !trimmed || trimmed === subscription.name}>{busy ? '保存中…' : '保存名称'}</button>
+    </div>
+  </Modal>;
+}
+
+export function MoveSubscriptionDialog({ subscription, folders, onClose, onSubmit }) {
+  const groups = [...new Set((folders ?? []).filter(Boolean))];
+  let newFolderValue = '__qrs_new_folder__';
+  while (groups.includes(newFolderValue)) newFolderValue += '_';
+  const current = subscription.group ?? '';
+  const [target, setTarget] = useState(current);
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const creating = target === newFolderValue;
+  const resolved = creating ? newName.trim() : target;
+  const duplicate = creating && resolved !== '' && groups.includes(resolved);
+  const unchanged = !creating && resolved === current;
+  const canSubmit = !busy && !unchanged && (creating ? resolved !== '' && !duplicate : true);
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit(resolved);
+    } catch (cause) {
+      setError(`移动失败：${cause?.message ?? String(cause)}`);
+      setBusy(false);
+    }
+  };
+  return <Modal label="移动到文件夹" onClose={onClose} onSubmit={submit}>
+    <div><strong>移动到文件夹</strong><button type="button" aria-label="关闭移动" onClick={onClose}><Icon name="x" size={16} /></button></div>
+    <p>将“{subscription.name}”移动到：</p>
+    <label>目标文件夹
+      <select autoFocus aria-label="目标文件夹" value={target} disabled={busy} onChange={(event) => { setTarget(event.target.value); setError(''); }}>
+        <option value="">未分组</option>
+        {groups.map((group) => <option key={group} value={group}>{group}</option>)}
+        <option value={newFolderValue}>新建文件夹…</option>
+      </select>
+    </label>
+    {creating && <label>新文件夹名称<input autoFocus aria-label="新文件夹名称" value={newName} disabled={busy} onChange={(event) => { setNewName(event.target.value); setError(''); }} /></label>}
+    {duplicate && <p role="alert" className="qrs-source-dialog-error">该文件夹已存在，请直接选择它。</p>}
+    {error && <p role="alert" className="qrs-source-dialog-error">{error}</p>}
+    <div className="qrs-subscription-editor-actions">
+      <button type="button" onClick={onClose} disabled={busy}>取消</button>
+      <button type="submit" disabled={!canSubmit}>{busy ? '正在移动…' : '移动到此处'}</button>
     </div>
   </Modal>;
 }
