@@ -147,23 +147,32 @@ try {
   await service.refreshSubscription(beta);
   assert.equal(Object.hasOwn(seenFetchOptions, 'dispatcher'), false, 'inherit uses DSH global fetch without overriding it');
 
-  globalThis.__winProxySnapshot = { ProxyEnable: 1, ProxyServer: '127.0.0.1:7897', ProxyOverride: 'localhost;*.local;192.168.*' };
-  await service.saveSettings({ patch: { feedProxyMode: 'system' } });
-  const system = await service.getFeedDispatcher();
-  assert.equal(system.values.http_proxy, 'http://127.0.0.1:7897');
-  assert.equal(system.values.https_proxy, 'http://127.0.0.1:7897');
-  assert.equal(system.values.no_proxy, 'localhost,*.local');
-  await service.refreshSubscription(beta);
-  assert.equal(seenFetchOptions.dispatcher.values.no_proxy, 'localhost,*.local', 'system route carries Windows bypass rules');
-  assert.equal(seenFetchOptions.dispatcher.values.https_proxy, 'http://127.0.0.1:7897');
-  assert.equal(seenFetchOptions.dispatcher.closed, 1, 'system dispatcher is scoped to its request');
-  assert.equal(await service.getFeedDispatcher(), system, 'unchanged system settings reuse the route');
+  // The system branch checks process.platform before reading the registry.
+  // The stubbed child_process above supplies the snapshot, so simulate win32
+  // for this section only — Linux CI then exercises the same code path.
+  const realPlatform = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  try {
+    globalThis.__winProxySnapshot = { ProxyEnable: 1, ProxyServer: '127.0.0.1:7897', ProxyOverride: 'localhost;*.local;192.168.*' };
+    await service.saveSettings({ patch: { feedProxyMode: 'system' } });
+    const system = await service.getFeedDispatcher();
+    assert.equal(system.values.http_proxy, 'http://127.0.0.1:7897');
+    assert.equal(system.values.https_proxy, 'http://127.0.0.1:7897');
+    assert.equal(system.values.no_proxy, 'localhost,*.local');
+    await service.refreshSubscription(beta);
+    assert.equal(seenFetchOptions.dispatcher.values.no_proxy, 'localhost,*.local', 'system route carries Windows bypass rules');
+    assert.equal(seenFetchOptions.dispatcher.values.https_proxy, 'http://127.0.0.1:7897');
+    assert.equal(seenFetchOptions.dispatcher.closed, 1, 'system dispatcher is scoped to its request');
+    assert.equal(await service.getFeedDispatcher(), system, 'unchanged system settings reuse the route');
 
-  await service.saveSettings({ patch: { feedProxyMode: 'inherit' } });
-  assert.equal(system.closed, 1, 'switching away from system proxy closes its dispatcher');
-  assert.equal(await service.getFeedDispatcher(), null);
-  await service.refreshSubscription(beta);
-  assert.equal(Object.hasOwn(seenFetchOptions, 'dispatcher'), false, 'inherit uses global fetch without a per-request dispatcher');
+    await service.saveSettings({ patch: { feedProxyMode: 'inherit' } });
+    assert.equal(system.closed, 1, 'switching away from system proxy closes its dispatcher');
+    assert.equal(await service.getFeedDispatcher(), null);
+    await service.refreshSubscription(beta);
+    assert.equal(Object.hasOwn(seenFetchOptions, 'dispatcher'), false, 'inherit uses global fetch without a per-request dispatcher');
+  } finally {
+    Object.defineProperty(process, 'platform', { value: realPlatform });
+  }
 } finally {
   await service.closeFeedDispatchers();
   globalThis.fetch = originalFetchAgain;
