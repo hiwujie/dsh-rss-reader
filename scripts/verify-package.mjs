@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 const p = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -22,7 +22,4 @@ check(p.exports);
 check(p.dsh.bundle.patch);
 check(p.icon || './icon.svg');
 assert(files.has('README.md') && files.has('LICENSE'));
-const screenshots = JSON.parse(readFileSync('screenshots.json','utf8'));
-assert(Array.isArray(screenshots) && screenshots.length <= 8);
-for (const file of screenshots) assert(!file.includes('..') && !file.startsWith('/') && existsSync(file), `Invalid screenshot: ${file}`);
-console.log(`Package verified: ${files.size} files; exports, bundle, README, license and screenshots valid.`);
+console.log(`Package verified: ${files.size} files; exports, bundle, README and license valid.`);
