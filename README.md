@@ -1,77 +1,171 @@
 # DSH RSS Reader
 
-> 面向 [DeepSeek Harness](https://github.com/deepseek-ai) 的个人 RSS/Atom 阅读插件。
+[![DeepSeek Harness 插件](https://img.shields.io/badge/DeepSeek%20Harness-plugin-315e48)](https://github.com/deepseek-ai/deepseek-harness)
+[![GitHub Release](https://img.shields.io/github/v/release/hiwujie/dsh-rss-reader?label=release&color=315e48)](https://github.com/hiwujie/dsh-rss-reader/releases/latest)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 
-**中文** · [English](#english)
+**在 DeepSeek Harness 里读 RSS：订阅、正文与 AI 伴读，都在同一个侧边栏。**
 
-**把订阅变成真正读进去的内容。** 在 Harness 侧边栏里读你的订阅，切换原文与 AI 生成的译文/改写，再带着当前文章向 AI 追问。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的个人 RSS / Atom 阅读插件。不用再在阅读器、翻译工具和 AI 对话之间来回切换：选好订阅，点开文章，有疑问就直接问。
 
-这是基于 [qiaomu-rss-dsh](https://github.com/joeseesun/qiaomu-rss-dsh)（GPL-3.0）修改而来的社区插件，并非 DeepSeek 官方维护或背书。上游与许可说明见 [NOTICE](NOTICE)。
+[English](#english) · [安装](#安装) · [功能一览](#功能一览) · [常见问题](#常见问题)
 
-- **不多切窗口：** 订阅列表、文章正文、原生 AI 对话在同一个工作区。
-- **外文也能顺畅读：** 在原文、译文和改写之间切换；缺失的版本交给 Harness 已配置的模型生成。
-- **从「看过」到「看懂」：** 选中正文即可让伴读带着上下文继续解释、比较和追问。
-- **订阅由你掌握：** 从独立博客目录发现源、直接添加 RSS 地址、用 OPML 迁移订阅。
+![DSH RSS Reader 界面导览](assets/screenshots/overview.png)
 
-## 能做什么
+> 图为 v0.3.8 界面示意，使用演示数据。
 
-| 功能 | 使用方式 |
-| --- | --- |
-| 个人订阅 | 宽屏下左侧常驻可折叠的订阅树，分组、订阅源与未读数清楚可见；可用筛选按钮只显示有未读文章的订阅源。个人订阅源支持右键查看属性、重命名、移动到文件夹、取消关注或打开管理页面。窄屏下用频道选择器切换，切换时先显示缓存再自动刷新 |
-| 发现与添加 | 探索页浏览独立博客清单、搜索、直接输入 RSS 地址订阅；支持 OPML 导入（文件、粘贴或地址）与导出 |
-| 阅读文章 | 顶部统一管理频道、计数、未读/收藏筛选、全部标为已读与搜索；可在两栏（订阅源 + 正文，文章列表与正文在右侧切换）和三栏（订阅源 + 文章列表 + 正文）间切换。两栏下订阅源栏默认 288px，可拖动调整并记忆。正文使用统一排版的卡片式阅读布局，支持文章内图片、音频与视频媒体 |
-| 阅读版本 | 原文、译文、改写之间切换；缺失版本由 Harness 默认模型生成，结果缓存在本地 |
-| AI 伴读 | 点击工具栏魔法棒或选中正文，右侧打开 Harness 原生对话；选段引用内嵌在输入框，可展开或移除 |
-| 快捷提示词 | 伴读输入框上方横向滚动点选；设置页可增删改，本机保存 |
-| 插件设置 | 阅读体验（字体、版心、主题）、订阅管理、快捷提示词、关于与开源许可 |
-| Agent 工具 | 提供频道、文章、搜索、订阅、刷新与版本生成相关的八个 `dshrss_*` 工具 |
+## 为什么值得一试
+
+- **一个侧边栏，读完一篇文章。** 订阅列表、文章正文、原生 AI 对话在同一个工作区，不再来回切窗口。
+- **外文也能顺畅读。** 在原文、译文和改写之间切换；缺失的版本交给 Harness 已配置的模型生成，并缓存在本地。
+- **从「看过」到「看懂」。** 选中正文就能让 AI 伴读带着上下文解释、比较和追问，不用复制粘贴。
+- **订阅由你掌握。** 直接添加 RSS 地址、从 1300+ 独立博客中发现新源，或用 OPML 把旧阅读器里的订阅搬过来。
 
 ## 安装
 
-需要 DeepSeek Harness 与 Node.js 24.9+。
+需要 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 和 **Node.js 24.9+**。
+
+在终端运行一条命令，从 GitHub Release 安装：
+
+```bash
+# 桌面端 profile 为 desktop；Web 端请把 desktop 换成 web
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.3.8/dsh-rss-reader-0.3.8.tgz
+```
+
+也可以先从 [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 下载 `.tgz`，再本地安装：
+
+```bash
+dsh plugin --profile desktop add ./dsh-rss-reader-0.3.8.tgz
+```
+
+安装完成后，在 DSH 侧边栏打开 **RSS Reader**。如果侧边栏还没有出现，重新启动 DSH 即可。
+
+> 当前版本 **v0.3.8**。更新时，把命令里的版本号换成 [最新 Release](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 的版本即可。
+
+## 三步上手
+
+1. **添加订阅**：点「订阅源」栏的 `+`，直接输入 RSS 地址；也可以打开「探索订阅」，从独立博客目录里挑。已有订阅可以用 OPML 一次性导入。
+2. **开始阅读**：在「全部 / 未读 / 收藏」之间切换，或用搜索找文章。宽屏下还可以切换两栏或三栏布局。
+3. **让 AI 帮忙**：选中正文中的一段话，或点工具栏的魔法棒，右侧会打开 Harness 原生对话。输入框里会带上选段引用，再点「概括要点」「翻译全文」「解释选段」「追问证据」等快捷提示词，或直接输入自己的问题。
+
+> 译文、改写和 AI 伴读使用 Harness 里已配置的模型，插件不内置 API Key。
+
+## 功能一览
+
+### 订阅：把想读的源收进来
+
+- **常驻订阅源树**：分组、未读数和折叠状态一目了然；右键可查看属性、重命名、移动到文件夹或取消关注。
+- **只看有更新的源**：一键筛选出有未读文章的订阅源。
+- **探索与添加**：浏览内置的独立博客目录，按名称或标签搜索，或直接输入 RSS 地址订阅。
+- **OPML 导入 / 导出**：支持文件、粘贴文本或远程地址导入，也能导出带走全部订阅。
+- **窄屏友好**：用频道选择器切换订阅源，先显示缓存，再自动刷新。
+
+### 阅读：按你的方式读
+
+- **两栏 / 三栏布局**：三栏同时显示订阅源、文章列表和正文；两栏下文章列表与正文交替显示，订阅源栏宽度可拖动并记住。
+- **筛选与搜索**：全部、未读、收藏一键切换，搜索当前频道里的文章，也可以一键全部标为已读。
+- **舒适排版**：6 种预设字体（宋体、黑体、思源宋体、思源黑体、霞鹜文楷、朱雀仿宋）或自选设备字体，字号、行距、版心宽度可调。
+- **7 种阅读主题**：跟随应用、明亮、纸张、青绿、雾蓝、深色、纯黑。
+- **列表密度**：舒适 / 紧凑两种密度。
+- **多媒体正文**：正文里的图片、音频和视频都能直接查看或播放。
+
+### AI：从看过到看懂
+
+- **阅读版本**：在原文、译文、改写之间切换；缺失版本由 Harness 当前默认模型生成，结果缓存在本地。
+- **AI 伴读**：选中正文打开 Harness 原生对话；选段引用内嵌在输入框里，可展开或移除，回答会带着文章上下文。
+- **快捷提示词**：概括要点、翻译全文、解释选段、追问证据；可在设置里增删改，保存在本机。
+- **8 个 Agent 工具**：在对话里让 Agent 帮你找文章、读全文、管订阅。
+
+| 工具 | 作用 |
+| --- | --- |
+| `dshrss_list_channels` | 列出全部订阅、分组与单个订阅源，含未读数 |
+| `dshrss_list_articles` | 列出某频道或全部频道的文章，可按未读 / 收藏 / 标题筛选 |
+| `dshrss_search_articles` | 在所有已缓存文章中按标题搜索 |
+| `dshrss_read_article` | 读取文章全文，可选原文、译文或改写 |
+| `dshrss_generate_version` | 用 Harness 模型生成译文或改写 |
+| `dshrss_add_subscription` | 添加 RSS / Atom 订阅，并立即拉取验证 |
+| `dshrss_remove_subscription` | 取消关注某个订阅 |
+| `dshrss_refresh` | 刷新全部、某个分组或某个订阅源 |
+
+## 订阅更新网络
+
+如果某些订阅源需要代理才能拉取，在 **插件设置 → 订阅管理 → 订阅更新网络** 里选择：
+
+| 方式 | 行为 |
+| --- | --- |
+| **跟随 DSH（默认）** | 沿用 DSH 的代理策略（启动环境或 `~/.dsh/.env` 中的 `HTTP_PROXY` / `HTTPS_PROXY`），未配置时直连 |
+| **不使用代理（直连）** | RSS 的新增订阅、刷新和远程 OPML 获取强制直连 |
+| **自定义 HTTP 代理** | 填 HTTP / HTTPS 代理地址（如 `http://127.0.0.1:7897`），只影响 RSS 后台拉取；不接受带用户名或密码的地址 |
+| **使用系统代理（Windows）** | 读取当前用户的 Windows 手动 HTTP / HTTPS 代理设置及绕过列表；系统代理关闭时直连。不支持 PAC 和 SOCKS，会明确提示，不会静默直连 |
+
+> 此设置只影响 RSS 的新增订阅、刷新和远程 OPML 获取。正文图片、音频、视频和订阅图标由浏览器网络加载，不走这里的设置；AI 与其他插件的网络也不受影响。
+
+## 数据存在哪
+
+数据保存在本机 `<DSH home>/storages/dsh-rss-reader/`，文章正文单独存于 `bodies.json`。首次启动时，如果发现旧版 `storages/qiaomu-rss/` 且新目录不存在，会复制旧数据并迁移可保留的订阅、收藏、已读与设置；旧文件不会被删除。
+
+> 拉取订阅会直接请求订阅源；生成译文或改写时，文章内容会发送给你在 Harness 中配置的模型服务。AI 伴读使用 Harness 原生对话，遵循你为 Harness 配置的模型与权限。
+
+## 常见问题
+
+**需要单独准备 API Key 吗？**
+
+不需要。插件复用 Harness 里已经配置好的模型：阅读版本用当前默认模型生成，AI 伴读走 Harness 原生对话。调用产生的额度由你配置的模型服务计算。
+
+**和 qiaomu-rss-dsh 是什么关系？**
+
+DSH RSS Reader 基于 [qiaomu-rss-dsh](https://github.com/joeseesun/qiaomu-rss-dsh) 修改，按 GPL-3.0-only 发布；上游署名和修改说明见 [NOTICE](NOTICE)。它是社区插件，不是 DeepSeek 官方产品，也不代表官方背书。
+
+**支持哪些订阅格式？**
+
+RSS 2.x、RSS 1.0（RDF）和 Atom 1.0。
+
+**为什么有的源刷新失败？**
+
+先确认源地址能在浏览器中打开，再检查网络环境；需要代理时按上面的[「订阅更新网络」](#订阅更新网络)设置。如果仍然无法解决，欢迎带上脱敏后的订阅地址和报错信息[提交 Issue](https://github.com/hiwujie/dsh-rss-reader/issues/new/choose)。
+
+## 从源码构建
 
 ```bash
 git clone https://github.com/hiwujie/dsh-rss-reader.git
 cd dsh-rss-reader
 npm ci
-npm run build
-npm pack
-dsh plugin --profile <profile> add dsh-rss-reader-0.3.8.tgz
-```
-
-开发时：
-
-```bash
 npm run check   # 构建 + 全部测试 + 包校验 + DSH 兼容检查
+npm pack        # 生成 dsh-rss-reader-0.3.8.tgz
+dsh plugin --profile desktop add dsh-rss-reader-0.3.8.tgz
 ```
 
-`src/` 是源码，`lib/` 是构建产物。
+`src/` 是源码，`lib/` 是构建产物（随仓库一起提交）；只构建用 `npm run build`。欢迎在 Issue 里反馈问题或提交 PR，参与前请阅读 [CONTRIBUTING](CONTRIBUTING.md)。
 
-## 订阅更新网络
+## 许可与致谢
 
-在「插件设置 → 订阅管理 → 订阅更新网络」可选择订阅拉取的网络方式：
-
-- **跟随 DSH（默认）**：沿用 DSH 的代理策略（启动环境或 `~/.dsh/.env` 中的 `HTTP_PROXY` / `HTTPS_PROXY`），没有配置时直连。
-- **不使用代理**：仅 RSS 的订阅新增、刷新和远程 OPML 获取强制直连。
-- **自定义 HTTP 代理**：填 HTTP/HTTPS 代理地址（如 `http://127.0.0.1:7897`），仅影响 RSS 后台拉取，不接受带用户名或密码的地址。
-- **使用系统代理（Windows）**：读取当前用户的 Windows 手动 HTTP/HTTPS 代理设置及其绕过列表；系统代理关闭时直连。PAC 自动配置和 SOCKS 不支持，会明确提示，不静默直连。
-
-DSH 不会自动读取系统或浏览器代理；正文图片、音频和订阅图标由浏览器网络加载，不走这里的设置。
-
-## 数据与迁移
-
-数据保存在 `<DSH home>/storages/dsh-rss-reader/`（文章正文单独存于 `bodies.json`）。首次启动时若发现旧版 `storages/qiaomu-rss/` 数据且新目录不存在，会复制旧数据并迁移可保留的订阅、收藏、已读与设置；旧文件不会被删除。
-
-## 许可
-
-GPL-3.0-only，见 [LICENSE](LICENSE)。本项目基于 qiaomu-rss-dsh 修改，修改说明与上游署名见 [NOTICE](NOTICE)。内置的独立博客清单来自 [chinese-independent-blogs](https://github.com/timqian/chinese-independent-blogs)，按 MIT 许可分发，声明见 `vendor/chinese-independent-blogs/LICENSE`。
+- 本项目按 [GPL-3.0-only](LICENSE) 发布。
+- 基于 [qiaomu-rss-dsh](https://github.com/joeseesun/qiaomu-rss-dsh) 修改，署名与修改说明见 [NOTICE](NOTICE)。
+- 内置的独立博客清单来自 [chinese-independent-blogs](https://github.com/timqian/chinese-independent-blogs)，按 MIT 许可分发，声明见 [vendor/chinese-independent-blogs/LICENSE](vendor/chinese-independent-blogs/LICENSE)。
 
 ---
 
 ## English
 
-DSH RSS Reader is a personal RSS/Atom reading plugin for DeepSeek Harness. It shows your subscriptions in the Harness sidebar, renders articles with original, translated and rewritten versions generated by the configured Harness model, and opens the native AI conversation beside the article for follow-up questions. It supports OPML import/export, unread/favorite/search filters, media attachments, quick prompts, and eight `dshrss_*` agent tools.
+**DSH RSS Reader** is a personal RSS / Atom reader plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Subscriptions, articles and an AI companion live in one sidebar: read your feeds, switch between original, translated and AI-rewritten versions, and ask follow-up questions about the article in Harness's native conversation.
 
-It is a community plugin, modified from [qiaomu-rss-dsh](https://github.com/joeseesun/qiaomu-rss-dsh) under GPL-3.0, and is not maintained or endorsed by DeepSeek. See [NOTICE](NOTICE) for attribution and modification notes. Data lives in `<DSH home>/storages/dsh-rss-reader/`, with a one-time copy migration from the legacy `qiaomu-rss` directory.
+- **One sidebar, no window switching** — feeds, article list, reader and AI chat in one workspace.
+- **Read across languages** — original, translation and rewrite; missing versions are generated by your configured Harness model and cached locally.
+- **From read to understood** — select a passage and ask the AI companion to explain, compare or dig deeper with the article in context.
+- **Your subscriptions, your way** — add feed URLs, discover blogs from a bundled directory, or import / export OPML.
 
-Requires DeepSeek Harness and Node.js 24.9+. Build with `npm ci && npm run build`, then install the packed tarball with `dsh plugin --profile <profile> add <tgz>`.
+### Install
+
+Requires [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and Node.js 24.9+.
+
+```bash
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.3.8/dsh-rss-reader-0.3.8.tgz
+```
+
+Replace `desktop` with your DSH profile if needed (for example `web`), then open **RSS Reader** from the DSH sidebar. You can also download the tarball from [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) and install it locally.
+
+### More
+
+Supports RSS 2.x, RSS 1.0 (RDF) and Atom 1.0; OPML import / export; two- or three-column reading layouts; unread and favorite filters with search; adjustable typography and seven reading themes; audio and video in articles; feed proxy options; and eight `dshrss_*` agent tools for reading and managing feeds from chat.
+
+DSH RSS Reader is a community plugin, modified from [qiaomu-rss-dsh](https://github.com/joeseesun/qiaomu-rss-dsh) under GPL-3.0-only. It is not maintained or endorsed by DeepSeek. See [NOTICE](NOTICE) for attribution and modification notes. Data is stored locally under `<DSH home>/storages/dsh-rss-reader/`; AI features use your configured Harness model.
