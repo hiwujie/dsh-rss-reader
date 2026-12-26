@@ -14,6 +14,61 @@ const MAX_BODY_BYTES_TOTAL = 1_000_000;
 const MAX_TITLE_CHARS = 80;
 const MAX_SUMMARY_CHARS = 180;
 const EXTENSION_PREFIXES = new Set(['media', 'itunes']);
+const FEED_LINK_TYPES = new Set([
+  'application/rss+xml',
+  'application/atom+xml',
+  'application/rdf+xml',
+]);
+
+/**
+ * Distinguish a normal web page from an XML feed. Content-Type alone is not
+ * reliable: some publishers serve RSS as text/plain, while HTML can arrive as
+ * application/xhtml+xml. Sniff the first tag, using the header as a fallback.
+ */
+export function isHtmlDocument(text, contentType = '') {
+  const head = String(text ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/^(?:\s|<!--[\s\S]*?-->)*/, '')
+    .slice(0, 512);
+  if (/^<(?:!doctype\s+html|html|head|body)\b/i.test(head)) return true;
+  if (!/\b(?:text\/html|application\/xhtml\+xml)\b/i.test(String(contentType ?? ''))) return false;
+  return !/^(?:<\?xml\b|<!doctype\s+(?:rss|rdf|feed)\b|<(?:rss|feed|rdf:RDF)\b)/i.test(head);
+}
+
+/** Read quoted, single-quoted, or unquoted HTML attributes from one tag. */
+function htmlAttributes(tag) {
+  const attrs = {};
+  for (const match of tag.matchAll(/([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g)) {
+    attrs[match[1].toLowerCase()] = decodeHtmlEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  }
+  return attrs;
+}
+
+/**
+ * Follow the standard <link rel="alternate" type="application/rss+xml">
+ * convention used by RSS/Atom auto-discovery. Returns the first safe HTTP(S)
+ * feed URL resolved against the page, or undefined when the page declares
+ * none. JSON Feed is intentionally unsupported because parseFeed cannot read it.
+ */
+export function discoverFeedUrl(html, pageUrl) {
+  const page = safeHttpUrl(pageUrl, pageUrl);
+  if (!page) return undefined;
+  for (const match of String(html ?? '').matchAll(/<link\b[^>]*>/gi)) {
+    const attrs = htmlAttributes(match[0]);
+    const rels = (attrs.rel ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    const type = (attrs.type ?? '').toLowerCase().split(';')[0].trim();
+    if (!rels.includes('alternate') || !FEED_LINK_TYPES.has(type)) continue;
+    const href = safeHttpUrl(attrs.href, page);
+    if (!href) continue;
+    const resolved = new URL(href);
+    const current = new URL(page);
+    resolved.hash = '';
+    current.hash = '';
+    if (resolved.href === current.href) continue;
+    return resolved.href;
+  }
+  return undefined;
+}
 
 export function hashKey(...parts) {
   return createHash('sha256').update(parts.join('\u0000'), 'utf8').digest('hex').slice(0, 32);

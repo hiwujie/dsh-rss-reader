@@ -12,7 +12,7 @@
 
 ![DSH RSS Reader 界面导览](assets/screenshots/overview.png)
 
-> 图为 v0.3.8 界面示意，使用演示数据。
+> 图为 v0.3.9 界面示意，使用演示数据。
 
 ## 为什么值得一试
 
@@ -29,18 +29,18 @@
 
 ```bash
 # 桌面端 profile 为 desktop；Web 端请把 desktop 换成 web
-dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.3.8/dsh-rss-reader-0.3.8.tgz
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.3.9/dsh-rss-reader-0.3.9.tgz
 ```
 
 也可以先从 [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 下载 `.tgz`，再本地安装：
 
 ```bash
-dsh plugin --profile desktop add ./dsh-rss-reader-0.3.8.tgz
+dsh plugin --profile desktop add ./dsh-rss-reader-0.3.9.tgz
 ```
 
 安装完成后，在 DSH 侧边栏打开 **RSS Reader**。如果侧边栏还没有出现，重新启动 DSH 即可。
 
-> 当前版本 **v0.3.8**。更新时，把命令里的版本号换成 [最新 Release](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 的版本即可。
+> 当前版本 **v0.3.9**。更新时，把命令里的版本号换成 [最新 Release](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 的版本即可。
 
 ## 三步上手
 
@@ -56,7 +56,7 @@ dsh plugin --profile desktop add ./dsh-rss-reader-0.3.8.tgz
 
 - **常驻订阅源树**：分组、未读数和折叠状态一目了然；右键可查看属性、重命名、移动到文件夹或取消关注。
 - **只看有更新的源**：一键筛选出有未读文章的订阅源。
-- **探索与添加**：浏览内置的独立博客目录，按名称或标签搜索，或直接输入 RSS 地址订阅。
+- **探索与添加**：浏览内置的独立博客目录，按名称或标签搜索，或直接输入 RSS 地址订阅；普通网页若声明了标准 RSS/Atom 自动发现链接会自动识别，否则明确提示该地址不是订阅源。
 - **OPML 导入 / 导出**：支持文件、粘贴文本或远程地址导入，也能导出带走全部订阅。
 - **窄屏友好**：用频道选择器切换订阅源，先显示缓存，再自动刷新。
 
@@ -131,8 +131,8 @@ git clone https://github.com/hiwujie/dsh-rss-reader.git
 cd dsh-rss-reader
 npm ci
 npm run check   # 构建 + 全部测试 + 包校验 + DSH 兼容检查
-npm pack        # 生成 dsh-rss-reader-0.3.8.tgz
-dsh plugin --profile desktop add dsh-rss-reader-0.3.8.tgz
+npm pack        # 生成 dsh-rss-reader-0.3.9.tgz
+dsh plugin --profile desktop add dsh-rss-reader-0.3.9.tgz
 ```
 
 `src/` 是源码，`lib/` 是构建产物（随仓库一起提交）；只构建用 `npm run build`。欢迎在 Issue 里反馈问题或提交 PR，参与前请阅读 [CONTRIBUTING](CONTRIBUTING.md)。
@@ -159,7 +159,7 @@ dsh plugin --profile desktop add dsh-rss-reader-0.3.8.tgz
 Requires [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) and Node.js 24.9+.
 
 ```bash
-dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.3.8/dsh-rss-reader-0.3.8.tgz
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.3.9/dsh-rss-reader-0.3.9.tgz
 ```
 
 Replace `desktop` with your DSH profile if needed (for example `web`), then open **RSS Reader** from the DSH sidebar. You can also download the tarball from [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) and install it locally.

@@ -124,7 +124,7 @@ webview.qrs-video-frame{display:flex}
 .qrs-source-properties dt{color:var(--qrs-muted)}
 .qrs-source-properties dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .qrs-source-properties .is-error{color:var(--dsw-alias-state-error-primary)}
-.qrs-source-dialog-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:12px}
+.qrs-source-dialog-error,.qrs-dialog-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:1.55}
 .qrs-subscription-editor-actions button.qrs-source-danger{background:var(--dsw-alias-state-error-primary);color:#fff}
 .qrs-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:55}
 .qrs-modal{width:min(480px,92vw);max-height:86vh;display:flex;flex-direction:column;gap:10px;padding:18px;background:var(--dsw-alias-bg-overlay);border:.5px solid var(--dsw-alias-border-l2);border-radius:14px;color:var(--dsw-alias-label-primary);overflow:auto}

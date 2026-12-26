@@ -93,6 +93,7 @@ const knownGroups = new Set([currentSourceGroup]);
 let feedRemoved = false;
 let failUpdate = false;
 let failRemove = false;
+let addSubscriptionMode = 'success';
 const api = new Proxy({}, {
   get(_target, name) {
     return (...args) => {
@@ -121,6 +122,11 @@ const api = new Proxy({}, {
         if (failRemove) return Promise.reject(new Error('测试退订失败'));
         if ((args[0]?.id ?? args[0]) === 'abc') feedRemoved = true;
         return Promise.resolve(true);
+      }
+      if (name === 'addSubscription') {
+        if (addSubscriptionMode === 'reject') return Promise.reject(new Error('这个地址是普通网页，不是 RSS/Atom 订阅源。'));
+        if (addSubscriptionMode === 'warn') return Promise.resolve({ id: 'new', name: '新订阅', url: args[0]?.url, status: 'error', lastError: 'The operation was aborted due to timeout', entryCount: 0 });
+        return Promise.resolve({ id: 'new', name: '新订阅', url: args[0]?.url, status: 'ok', entryCount: 1 });
       }
       if (name === 'listChannels') return Promise.resolve({ channels: [
         { key: 'all', kind: 'aggregate', name: '全部订阅', articleCount: ARTICLES.length, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, total: 0 },
@@ -759,6 +765,37 @@ if (feedRow()) throw new Error('confirmed unfollow did not remove the source');
 if (localStorage.getItem('qrs.channel') !== 'all') throw new Error('removing the active source did not return to all subscriptions');
 if (container.querySelector('.qrs-article')) throw new Error('removing the active source left its article on screen');
 console.log('SOURCE MENU OK — five actions, properties, rename, folder move validation/errors/regrouping, unfollow confirm/error and context dismissal');
+
+// The add dialog keeps invalid input visible and reports a failed first fetch
+// after the subscription has been stored for later retries.
+const openAddDialog = async () => {
+  container.querySelector('.qrs-sources-actions button[aria-label="添加订阅"]').click();
+  await tick();
+  return container.querySelector('[role="dialog"][aria-label="添加订阅"]');
+};
+let addDialog = await openAddDialog();
+if (!addDialog) throw new Error('add subscription dialog did not open');
+let addUrlInput = addDialog.querySelector('input[aria-label="订阅地址"]');
+setValue(addUrlInput, 'https://asia.nikkei.com/location/east-asia/china');
+await tick();
+addSubscriptionMode = 'reject';
+button('订阅', addDialog).click();
+for (let i = 0; i < 3; i += 1) await tick();
+if (container.querySelector('[role="dialog"][aria-label="添加订阅"]') !== addDialog) throw new Error('failed add must keep the dialog open');
+const addAlert = addDialog.querySelector('[role="alert"]');
+if (!addAlert?.textContent.includes('添加失败') || !addAlert.textContent.includes('不是 RSS/Atom 订阅源')) throw new Error('failed add must show an inline error');
+if (button('订阅', addDialog)?.disabled) throw new Error('failed add must re-enable the submit button');
+setValue(addUrlInput, 'https://retry.example/feed.xml');
+await tick();
+if (addDialog.querySelector('[role="alert"]')) throw new Error('editing the address should clear the previous error');
+addSubscriptionMode = 'warn';
+button('订阅', addDialog).click();
+for (let i = 0; i < 5; i += 1) await tick();
+if (container.querySelector('[role="dialog"][aria-label="添加订阅"]')) throw new Error('added subscription with a fetch error should close the dialog');
+const addToast = container.querySelector('.qrs-toast');
+if (!addToast?.classList.contains('is-error') || !addToast.textContent.includes('已添加，但首次获取失败')) throw new Error('added subscription with a fetch error must show an error toast');
+addSubscriptionMode = 'success';
+console.log('ADD DIALOG OK — invalid page error stays inline, failed first fetch is reported after saving');
 
 console.log('CLIENT RENDER TESTS PASSED');
 process.exit(0);

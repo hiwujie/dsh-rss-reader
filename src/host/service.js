@@ -7,7 +7,7 @@
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol';
 import { RssStore } from './store.js';
 import { FEED_NETWORK_DEFAULTS, READING_DEFAULTS, validateSettings } from '../reading-settings.js';
-import { buildOpml, ensureEntryTitle, hashKey, parseFeed, parseOpml } from './feeds.js';
+import { buildOpml, discoverFeedUrl, ensureEntryTitle, hashKey, isHtmlDocument, parseFeed, parseOpml } from './feeds.js';
 import { htmlToText } from './sanitize.js';
 import { chooseReadingContextVersion } from './reading-context-version.js';
 import { readingMaterial, readingScopeInstruction } from '../reading-scope.js';
@@ -421,21 +421,44 @@ export class RssService extends TypertRemoteService {
     let feedTitle;
     let iconUrl;
     let siteUrl;
+    let feedUrl = trimmed;
+    let xml;
     try {
-      const xml = await this.fetchFeed(trimmed);
-      const parsed = parseFeed(xml, trimmed);
-      entries = parsed.entries;
-      feedTitle = parsed.title;
-      iconUrl = parsed.iconUrl;
-      siteUrl = parsed.siteUrl;
+      let document = await this.fetchFeedDocument(feedUrl);
+      if (isHtmlDocument(document.text, document.contentType)) {
+        const discovered = discoverFeedUrl(document.text, document.url || feedUrl);
+        if (!discovered) {
+          throw new InvalidSubscriptionError('这个地址是普通网页，不是 RSS/Atom 订阅源。请在网页上找到 RSS 图标，复制对应的订阅地址后再试。');
+        }
+        feedUrl = discovered;
+        const duplicate = this.store.findSubscriptionByUrl(feedUrl);
+        if (duplicate) throw new InvalidSubscriptionError(`该订阅已存在: ${duplicate.name}`);
+        document = await this.fetchFeedDocument(feedUrl);
+        if (isHtmlDocument(document.text, document.contentType)) {
+          throw new InvalidSubscriptionError(`网页声明的订阅地址返回的仍是普通网页，不是 RSS/Atom 订阅源：${feedUrl}`);
+        }
+      }
+      xml = document.text;
     } catch (error) {
+      if (error instanceof InvalidSubscriptionError) throw error;
       status = 'error';
       lastError = error instanceof Error ? error.message : String(error);
     }
+    if (status === 'ok') {
+      try {
+        const parsed = parseFeed(xml, feedUrl);
+        entries = parsed.entries;
+        feedTitle = parsed.title;
+        iconUrl = parsed.iconUrl;
+        siteUrl = parsed.siteUrl;
+      } catch (error) {
+        throw new InvalidSubscriptionError(`无法识别为 RSS/Atom 订阅源：${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     const sub = {
-      id: `feed:${hashKey(trimmed)}`,
-      url: trimmed,
-      name: displayName || feedTitle || trimmed,
+      id: `feed:${hashKey(feedUrl)}`,
+      url: feedUrl,
+      name: displayName || feedTitle || feedUrl,
       group: (group ?? '').trim() || undefined,
       addedAt: Date.now(),
       lastFetchedAt: feedTitle ? Date.now() : undefined,
@@ -613,8 +636,13 @@ export class RssService extends TypertRemoteService {
 
   /** Keep the plugin's own dispatcher and its fetch runtime paired for the full response; release after read. */
   async fetchFeed(url) {
+    return (await this.fetchFeedDocument(url)).text;
+  }
+
+  /** Fetch the body together with the metadata needed to recognize web pages. */
+  async fetchFeedDocument(url) {
     const mode = this.store.data.settings?.feedProxyMode ?? 'inherit';
-    if (mode === 'inherit') return fetchText(url, FEED_TIMEOUT_MS);
+    if (mode === 'inherit') return fetchTextDocument(url, FEED_TIMEOUT_MS);
     const runtime = this.createFeedRuntime?.() ?? await import('undici').catch((cause) => {
       throw new Error('当前 DSH 缺少 undici 运行时，无法为 RSS 启用独立代理', { cause });
     });
@@ -622,7 +650,7 @@ export class RssService extends TypertRemoteService {
     const dispatcher = await createFeedDispatcherFromRoute(route);
     const result = await fetchFeedText(url, FEED_TIMEOUT_MS, route, runtime, dispatcher);
     try {
-      return await readFetchText(result.response, url);
+      return await readFetchDocument(result.response, url);
     } finally {
       await result.close();
     }
@@ -666,18 +694,21 @@ function mergeEntries(cached, fresh) {
   return [...byKey.values()].sort(sortByDate).slice(0, 60);
 }
 
-async function fetchText(url, timeoutMs) {
+/** Invalid feed documents are input errors, not a temporary outage worth storing. */
+class InvalidSubscriptionError extends Error {}
+
+async function fetchTextDocument(url, timeoutMs) {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' });
-  return readFetchText(response, url);
+  return readFetchDocument(response, url);
 }
 
-async function readFetchText(response, url) {
+async function readFetchDocument(response, url) {
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
   const contentType = response.headers.get('content-type') ?? '';
   const buffer = await response.arrayBuffer();
   if (buffer.byteLength > 5 * 1024 * 1024) throw new Error(`feed larger than 5 MB: ${url}`);
   const text = new TextDecoder(charsetOf(contentType) ?? 'utf-8', { fatal: false }).decode(buffer);
-  return text;
+  return { text, contentType, url: response.url || url };
 }
 
 function charsetOf(contentType) {
