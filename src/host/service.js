@@ -20,7 +20,7 @@ const REFRESH_WORKERS = 3;
 const FEED_TIMEOUT_MS = 20_000;
 
 export class RssService extends TypertRemoteService {
-  static inject = ['tools', 'llm', 'agentDefaultModel', 'timer'];
+  static inject = ['tools', 'llm', 'agentDefaultModel', 'std:timer'];
 
   constructor(ctx, config = {}) {
     super(ctx, 'rss');

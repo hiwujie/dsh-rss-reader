@@ -55,7 +55,7 @@ const fakeCtx = {
   },
   inject(dependencies, callback) {
     if (dependencies.includes('sessions')) return;
-    if (!dependencies.includes('remote.rss')) throw new Error('missing rss namespace dependency');
+    if (!dependencies.includes('remote:rss')) throw new Error('missing rss namespace dependency');
     return callback({ ...this, remote: { rss: new Proxy({}, {
       get(_target, name) {
         return async (...args) => ({ ok: true, value: await api[name](...args) });
