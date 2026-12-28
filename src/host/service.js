@@ -12,7 +12,7 @@ import { htmlToText } from './sanitize.js';
 import { chooseReadingContextVersion } from './reading-context-version.js';
 import { readingMaterial, readingScopeInstruction } from '../reading-scope.js';
 import { VideoPlayerServer } from './video-player.js';
-import { createGenerationGuard, generateRewrite, generateTranslation } from './ai.js';
+import { REWRITE_PROMPT_VERSION, createGenerationGuard, generateRewrite, generateTranslation } from './ai.js';
 import { createToolDefinitions } from './tools.js';
 import { clearSystemProxyCache, createFeedDispatcherFromRoute, fetchFeedText, resolveFeedRoute } from './feed-network.js';
 
@@ -228,7 +228,9 @@ export class RssService extends TypertRemoteService {
     if (local?.translation) {
       versions.translation = { available: true, status: 'ok', source: local.translation.source, title: local.translation.title, markdown: local.translation.markdown ?? local.translation.paragraphs?.join('\n\n') };
     }
-    if (local?.rewrite) {
+    // Cached rewrites made with an older prompt are stale: report them as
+    // missing so generateVersion regenerates them with the current prompt.
+    if (local?.rewrite?.promptVersion === REWRITE_PROMPT_VERSION) {
       versions.rewrite = { available: true, status: 'ok', source: local.rewrite.source, title: local.rewrite.title, markdown: local.rewrite.markdown };
     }
     return versions;

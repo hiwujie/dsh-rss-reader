@@ -75,7 +75,7 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
               <ReadingControls settings={settings} onChange={change} variant="page" />
             </div>
             <div className="qrs-settings-card qrs-settings-toggle-row">
-              <div><h3>AI 补全阅读版本</h3><p>文章缺少译文或 AI 改写时，用 Harness 当前模型补全。</p></div>
+              <div><h3>AI 补全阅读版本</h3><p>文章缺少译文或 AI 解读时，用 Harness 当前模型补全；解读版会把原文重新讲成更通俗易懂的中文，帮助读者真正读懂。</p></div>
               <label className="qrs-switch"><input type="checkbox" aria-label="AI 补全阅读版本" checked={settings.aiAssist !== false} onChange={event => change({ aiAssist: event.target.checked })} /><span aria-hidden="true" /></label>
             </div>
             <p className="qrs-settings-hint">AI 伴读使用 Harness 的原生对话与默认工作区。模型可在右侧对话框中切换。</p>

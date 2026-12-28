@@ -71,7 +71,7 @@ export function createToolDefinitions(service) {
     }),
     defineTool({
       name: TOOL_NAMES.readArticle,
-      description: 'Read one full article. version: original (default), translation (Chinese), or rewrite (Chinese deep rewrite). Missing Chinese versions are reported instead of auto-generated.',
+      description: 'Read one full article. version: original (default), translation (Chinese), or rewrite (accessible Chinese explanation of the article). Missing Chinese versions are reported instead of auto-generated.',
       parameters: {
         key: { type: 'string', description: 'Article key from dshrss_list_articles.', required: true },
         version: { type: 'string', description: 'original | translation | rewrite' },
@@ -103,7 +103,7 @@ export function createToolDefinitions(service) {
     }),
     defineTool({
       name: TOOL_NAMES.generateVersion,
-      description: 'Generate a Chinese translation or rewrite of one article with the harness model. This calls the configured LLM and may take a while.',
+      description: 'Generate a Chinese translation or accessible Chinese explanation (rewrite) of one article with the harness model. This calls the configured LLM and may take a while.',
       parameters: {
         key: { type: 'string', description: 'Article key from dshrss_list_articles.', required: true },
         kind: { type: 'string', description: 'translation | rewrite', required: true },

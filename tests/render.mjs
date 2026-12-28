@@ -84,6 +84,7 @@ const apiArgs = [];
 const readState = new Map(ARTICLES.map((article) => [article.key, article.read]));
 const favoriteState = new Map(ARTICLES.map((article) => [article.key, article.favorite]));
 let generatedOnce = false;
+let rewriteMissing = false;
 let delayNextArticle = false;
 let unblockArticle;
 let renamedChannelName = '测试源';
@@ -149,10 +150,14 @@ const api = new Proxy({}, {
         html: '<p>Full <strong>body</strong> text</p>',
         versions: {
           translation: generatedOnce ? { available: true, source: 'local', markdown: '# 本地译文标题\n\n本地生成的译文正文' } : { available: false, status: 'missing' },
-          rewrite: { available: true, source: 'local', markdown: '# AI 改写标题\n\n改写正文段落' },
+          rewrite: rewriteMissing ? { available: false, status: 'missing' } : { available: true, source: 'local', markdown: '# AI 解读标题\n\n解读正文段落' },
         },
       }; return delayNextArticle ? new Promise(resolve => { unblockArticle = () => { delayNextArticle = false; resolve(result); }; }) : Promise.resolve(result); }
-      if (name === 'generateVersion') { generatedOnce = true; return Promise.resolve({ title: '本地译文标题', markdown: '# 本地译文标题\n\n本地生成的译文正文', source: 'local' }); }
+      if (name === 'generateVersion') {
+        if (args[0]?.kind === 'rewrite') return Promise.resolve({ title: '本地通俗解读标题', markdown: '# 本地通俗解读标题\n\n本地生成的通俗解读正文', source: 'local' });
+        generatedOnce = true;
+        return Promise.resolve({ title: '本地译文标题', markdown: '# 本地译文标题\n\n本地生成的译文正文', source: 'local' });
+      }
       if (name === 'saveSettings') return Promise.resolve({ settings: args[0] });
       if (name === 'opmlPreview') return Promise.resolve({ xml: '<opml/>', entries: [{ name: 'New feed', url: 'https://new.example/rss' }, { name: 'Dup', url: 'https://example.org/rss', duplicate: true }] });
       if (name === 'opmlImport') return Promise.resolve({ added: 1, skipped: 0 });
@@ -280,6 +285,8 @@ if (!container.querySelector('.qrs-prose')?.textContent.includes('Full')) throw 
 if (!container.querySelector('.qrs-article-head .qrs-mode-chip')) throw new Error('version chip missing');
 const mode = container.querySelector('.qrs-mode-select');
 if (!mode || mode.options.length !== 3) throw new Error('reading-version select missing');
+const modeLabels = [...mode.options].map((option) => option.textContent);
+if (modeLabels[0] !== '原文' || !modeLabels[1].startsWith('译文') || modeLabels[2] !== 'AI 解读' || modeLabels.some((label) => label.includes('改写'))) throw new Error(`reading-version labels wrong: ${modeLabels.join('|')}`);
 for (const selector of ['.qrs-reader-toolbar', '.qrs-reader-nav', '.qrs-actions']) if (!container.querySelector(selector)) throw new Error(`missing ${selector}`);
 if (container.querySelector('.qrs-reader-toolbar .qrs-back-list')) throw new Error('wide three-column reading should not show a return button while the list is visible');
 if (!container.querySelector('.qrs-reader-toolbar button[aria-label="专注阅读"]')) throw new Error('wide reading lost its focus-mode control');
@@ -316,7 +323,8 @@ console.log('MARK ALL READ OK — one channel request, refreshed counts, open ar
 mode.value = 'rewrite';
 mode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 await tick();
-if (!container.querySelector('.qrs-prose')?.textContent.includes('改写正文段落')) throw new Error('rewrite version not rendered');
+if (!container.querySelector('.qrs-prose')?.textContent.includes('解读正文段落')) throw new Error('rewrite version not rendered');
+if (container.querySelector('.qrs-article-head .qrs-mode-chip')?.textContent !== 'AI 解读') throw new Error('rewrite version chip should read AI 解读');
 mode.value = 'translation';
 mode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 await tick();
@@ -324,7 +332,27 @@ if (!text().includes('Harness 默认模型生成')) throw new Error('missing-ver
 buttonHas('Harness 默认模型生成').click();
 for (let i = 0; i < 10; i += 1) await tick();
 if (!container.querySelector('.qrs-prose')?.textContent.includes('本地生成的译文正文')) throw new Error('generated translation not rendered');
-console.log('VERSIONS OK — local rewrite, missing prompt, local generation');
+console.log('VERSIONS OK — AI 解读 labels, local rewrite content, missing prompt, local generation');
+
+// ---- missing rewrite version uses the accessible explanation wording ------
+rewriteMissing = true;
+container.querySelector('.qrs-actions button[aria-label="更多操作"]').click();
+await tick();
+button('重新加载文章').click();
+for (let i = 0; i < 6; i += 1) await tick();
+const reloadedMode = container.querySelector('#qrs-mode');
+reloadedMode.value = 'rewrite';
+reloadedMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+await tick();
+if (!text().includes('这个版本还没有内容。用 Harness 默认模型生成一篇更通俗易懂的文章')) throw new Error('rewrite missing prompt wording not shown');
+const rewriteButton = buttonHas('用 Harness 默认模型生成一篇更通俗易懂的文章');
+if (!rewriteButton) throw new Error('rewrite generation button missing');
+rewriteButton.click();
+for (let i = 0; i < 10; i += 1) await tick();
+if (!apiArgs.some((call) => call.name === 'generateVersion' && call.args[0]?.kind === 'rewrite')) throw new Error('rewrite generation was not requested');
+if (!container.querySelector('.qrs-prose')?.textContent.includes('本地生成的通俗解读正文')) throw new Error('generated rewrite not rendered');
+rewriteMissing = false;
+console.log('REWRITE PROMPT OK — accessible wording, rewrite generation, rendered result');
 
 // ---- two columns: sources + one reading flow ------------------------------
 container.querySelector('.qrs-layout-toggle').click();

@@ -229,7 +229,7 @@ webview.qrs-video-frame{display:flex}
 
 `;
 
-const VERSION_LABELS = { original: '原文', translation: '译文', rewrite: 'AI 改写' };
+const VERSION_LABELS = { original: '原文', translation: '译文', rewrite: 'AI 解读' };
 const FALLBACK_READING = { ...READING_DEFAULTS };
 const SOURCE_WIDTH_MIN = 240;
 const SOURCE_WIDTH_MAX = 400;
@@ -996,7 +996,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
               <div className="qrs-welcome-brand">RSS READER</div>
               <h2>把想读的文章，留在这里慢慢读。</h2>
               <p className="qrs-welcome-intro">
-                从左侧选择订阅源或文章。需要译文、改写或解释时，Harness 就在旁边。
+                 从左侧选择订阅源或文章。需要译文、AI 解读或提问时，Harness 就在旁边。
               </p>
               <div className="qrs-welcome-keys">
                 {[['J / K', '上一篇 / 下一篇'], ['[', '专注阅读'], ['/', '搜索文章']].map(([key, label]) => (
@@ -1085,7 +1085,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                           <br />
                           <button type="button" className="qrs-more" style={{ display: 'inline-block' }}
                             disabled={selected?.generating === active} onClick={() => void generate(active)}>
-                            {selected?.generating === active ? '生成中…' : '用 Harness 默认模型生成'}
+                            {selected?.generating === active ? '生成中…' : active === 'rewrite' ? '用 Harness 默认模型生成一篇更通俗易懂的文章' : '用 Harness 默认模型生成译文'}
                           </button>
                         </>
                       )}

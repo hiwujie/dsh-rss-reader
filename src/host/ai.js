@@ -1,9 +1,9 @@
 import { readingScopeInstruction } from '../reading-scope.js';
 /**
- * AI 伴读 (reading assist): generates Chinese translations and rewrites for
- * one article with the harness's own model selection (`ctx.llm` +
- * `agentDefaultModel`). Results are cached in the plugin data and labeled
- * `source: 'local'`.
+ * AI 伴读 (reading assist): generates Chinese translations and accessible
+ * Chinese explanations (the "rewrite" reading version) for one article with
+ * the harness's own model selection (`ctx.llm` + `agentDefaultModel`).
+ * Results are cached in the plugin data and labeled `source: 'local'`.
  */
 import { createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm';
 import { articleContext } from './article-context.js';
@@ -14,11 +14,20 @@ const TRANSLATE_PROMPT = `你是一位专业的中文科技翻译。把用户提
 - 输出使用 Markdown 格式,第一行输出 "# <中文标题>"
 - 不要输出任何解释、前言或总结,只输出译文本身`;
 
-const REWRITE_PROMPT = `你是一位中文科技写作者,擅长把外文文章改写成适合中文读者深度阅读的博客文章:
-- 先完整理解原文,然后用简体中文重新组织和表达,而不是逐句直译
-- 保留原文的核心论点、关键数据和逻辑结构;可以合并冗余段落
-- 输出使用 Markdown 格式,包含一个主标题和必要的小节标题
-- 不要输出任何解释、前言或总结,只输出改写后的文章本身`;
+/**
+ * Bump when REWRITE_PROMPT changes so cached rewrites generated with an older
+ * prompt are treated as missing and regenerated on demand.
+ */
+export const REWRITE_PROMPT_VERSION = 2;
+
+const REWRITE_PROMPT = `你是一位耐心的中文科技编辑，任务不是“洗稿”，而是帮助中文读者真正读懂原文。请把用户提供的文章整理成一篇通俗易懂的中文解读文章：
+- 先完整理解原文，再讲清楚作者在讨论什么问题、主要观点是什么、论据和结论如何展开。不要只做近义词替换或句式改写，要真正把意思讲明白。
+- 忠实于原文：不新增原文没有的事实、数据、引语、案例或观点，不改变作者的原意、立场和语气，不夸大也不淡化原文的不确定性。需要补充背景知识时，只补充理解所必需的可靠常识，并明确标注为“补充说明”。原文存在矛盾、含糊或证据不足之处，如实指出，不要替作者补全或下原文没有的结论。
+- 把难懂的地方讲明白：专业术语、行业黑话、缩写和关键背景第一次出现时就地解释；抽象概念可以用贴近日常的类比或例子说明；复杂的推理可以拆成更短的步骤。
+- 保留原文的重要数据、条件、限制、反例和不同观点，不要为了简短或流畅而删去影响理解的内容。可以调整叙述顺序、拆分长句、合并重复表述，但不要遗漏核心论证。
+- 如果提供的材料被截断（例如结尾有“（上下文已截断）”），只解读已有内容，并在文末提醒读者原文较长、当前只覆盖了已提供的部分，不要猜测后续内容。
+- 输出 Markdown：第一行是 "# <中文标题>"，用简短的小标题分节；开头用几句话说明文章在讲什么、为什么值得读，结尾用几句话回顾要点。篇幅以讲清楚为准，不必刻意压缩。
+- 只输出解读文章本身，不要输出解释、前言、致谢，也不要复述或评论这些要求。`;
 
 /** Resolve the harness's current default model selection. */
 function defaultSelection(ctx) {
@@ -87,8 +96,9 @@ export async function generateTranslation(ctx, article, signal) {
 }
 
 /**
- * Generate a Chinese rewrite for one article, or throw.
- * @returns {Promise<{title: string, markdown: string, source: 'local', generatedAt: string}>}
+ * Generate an accessible Chinese explanation (the "rewrite" reading version)
+ * for one article, or throw.
+ * @returns {Promise<{title: string, markdown: string, source: 'local', generatedAt: string, promptVersion: number}>}
  */
 export async function generateRewrite(ctx, article, signal) {
   const markdown = await complete(ctx, REWRITE_PROMPT, articleInput(article), signal);
@@ -97,6 +107,7 @@ export async function generateRewrite(ctx, article, signal) {
     markdown,
     source: 'local',
     generatedAt: new Date().toISOString(),
+    promptVersion: REWRITE_PROMPT_VERSION,
   };
 }
 

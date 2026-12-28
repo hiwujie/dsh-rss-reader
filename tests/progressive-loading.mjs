@@ -3,15 +3,18 @@ import { build } from 'esbuild';
 import { mergeReadingVersion } from '../src/client/reading-version.js';
 
 // Exercise the real Host operations with only the framework registration stubbed.
-const built = await build({ entryPoints: ['src/host/service.js'], bundle: true, write: false, platform: 'node', format: 'esm', plugins: [{
+const framework = [{
   name: 'framework-only', setup(builder) {
     builder.onResolve({ filter: /^@deepseek-ai\// }, args => ({ path: args.path, namespace: 'framework' }));
     builder.onLoad({ filter: /.*/, namespace: 'framework' }, () => ({ contents: `export class TypertRemoteService {};
       export const Remote = () => () => {}; export const resolveDshHome = () => '/tmp/unused-qrs-test';
       export const defineTool = x => x; export const createSystemMessage = x => x; export const createUserMessage = x => x;` }));
   },
-}] });
+}];
+const built = await build({ entryPoints: ['src/host/service.js'], bundle: true, write: false, platform: 'node', format: 'esm', plugins: framework });
 const { RssService } = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
+const aiBuilt = await build({ entryPoints: ['src/host/ai.js'], bundle: true, write: false, platform: 'node', format: 'esm', plugins: framework });
+const { REWRITE_PROMPT_VERSION } = await import('data:text/javascript;base64,' + Buffer.from(aiBuilt.outputFiles[0].text).toString('base64'));
 
 const article = { key: 'feed:test', title: 'Test', html: '<p>Readable original</p>' };
 const service = Object.create(RssService.prototype);
@@ -39,6 +42,17 @@ assert.equal(loaded.versions.translation.source, 'local');
 assert.equal(loaded.versions.translation.markdown, '第一段译文\n\n第二段译文');
 assert.equal(loaded.versions.rewrite.available, false);
 assert.equal(loaded.versions.rewrite.status, 'missing');
+
+// A rewrite generated with an older prompt is stale: it is reported missing so
+// the current accessible-explanation prompt regenerates it on demand.
+service.store.data.ai['feed:test'].rewrite = { source: 'local', title: '旧版改写', markdown: '旧版正文', promptVersion: REWRITE_PROMPT_VERSION - 1 };
+const stale = await service.getArticle({ key: article.key });
+assert.equal(stale.versions.rewrite.available, false, 'older-prompt rewrite must be stale');
+assert.equal(stale.versions.rewrite.status, 'missing');
+service.store.data.ai['feed:test'].rewrite = { source: 'local', title: '通俗解读', markdown: '新版通俗解读正文', promptVersion: REWRITE_PROMPT_VERSION };
+const fresh = await service.getArticle({ key: article.key });
+assert.equal(fresh.versions.rewrite.available, true);
+assert.equal(fresh.versions.rewrite.markdown, '新版通俗解读正文');
 
 // Unknown article keys resolve to nothing instead of throwing unhandled errors.
 assert.equal(await service.ensureArticle('feed:missing'), undefined);
