@@ -1,0 +1,428 @@
+{
+  "title": "精选推荐源",
+  "curatedAt": "2026-12-29",
+  "verifiedAt": "2026-12-29",
+  "cutoff": "2026-09-29",
+  "note": "40 个知名媒体与机构的官方 RSS/Atom 源；2026-12-29 实测，最新文章均在近 3 个月内。",
+  "items": [
+    {
+      "id": "rec-01",
+      "name": "少数派",
+      "url": "https://sspai.com/feed",
+      "site": "https://sspai.com",
+      "category": "中文科技",
+      "tags": [
+        "科技",
+        "数字生活"
+      ]
+    },
+    {
+      "id": "rec-02",
+      "name": "爱范儿",
+      "url": "https://www.ifanr.com/feed",
+      "site": "https://www.ifanr.com",
+      "category": "中文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-03",
+      "name": "虎嗅",
+      "url": "https://www.huxiu.com/rss/0.xml",
+      "site": "https://www.huxiu.com",
+      "category": "中文科技",
+      "tags": [
+        "科技",
+        "商业"
+      ]
+    },
+    {
+      "id": "rec-04",
+      "name": "量子位",
+      "url": "https://www.qbitai.com/feed",
+      "site": "https://www.qbitai.com",
+      "category": "中文科技",
+      "tags": [
+        "AI"
+      ]
+    },
+    {
+      "id": "rec-05",
+      "name": "InfoQ 中文",
+      "url": "https://www.infoq.cn/feed",
+      "site": "https://www.infoq.cn",
+      "category": "中文科技",
+      "tags": [
+        "开发"
+      ]
+    },
+    {
+      "id": "rec-06",
+      "name": "Solidot",
+      "url": "https://www.solidot.org/index.rss",
+      "site": "https://www.solidot.org",
+      "category": "中文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-07",
+      "name": "月光博客",
+      "url": "https://www.williamlong.info/feed/",
+      "site": "https://www.williamlong.info",
+      "category": "中文科技",
+      "tags": [
+        "科技",
+        "互联网"
+      ]
+    },
+    {
+      "id": "rec-08",
+      "name": "阮一峰的网络日志",
+      "url": "https://www.ruanyifeng.com/blog/atom.xml",
+      "site": "https://www.ruanyifeng.com",
+      "category": "中文科技",
+      "tags": [
+        "开发"
+      ]
+    },
+    {
+      "id": "rec-09",
+      "name": "张鑫旭-鑫空间-鑫生活",
+      "url": "https://www.zhangxinxu.com/wordpress/feed/",
+      "site": "https://www.zhangxinxu.com",
+      "category": "中文科技",
+      "tags": [
+        "开发",
+        "前端"
+      ]
+    },
+    {
+      "id": "rec-10",
+      "name": "云风的 BLOG",
+      "url": "https://blog.codingnow.com/atom.xml",
+      "site": "https://blog.codingnow.com",
+      "category": "中文科技",
+      "tags": [
+        "开发"
+      ]
+    },
+    {
+      "id": "rec-11",
+      "name": "Phodal",
+      "url": "https://www.phodal.com/blog/feeds/rss/",
+      "site": "https://www.phodal.com",
+      "category": "中文科技",
+      "tags": [
+        "开发"
+      ]
+    },
+    {
+      "id": "rec-12",
+      "name": "美团技术团队",
+      "url": "https://tech.meituan.com/feed/",
+      "site": "https://tech.meituan.com",
+      "category": "中文科技",
+      "tags": [
+        "开发"
+      ]
+    },
+    {
+      "id": "rec-13",
+      "name": "Hacker News",
+      "url": "https://news.ycombinator.com/rss",
+      "site": "https://news.ycombinator.com",
+      "category": "英文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-14",
+      "name": "Ars Technica",
+      "url": "https://feeds.arstechnica.com/arstechnica/index",
+      "site": "https://feeds.arstechnica.com",
+      "category": "英文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-15",
+      "name": "The Verge",
+      "url": "https://www.theverge.com/rss/index.xml",
+      "site": "https://www.theverge.com",
+      "category": "英文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-16",
+      "name": "Wired",
+      "url": "https://www.wired.com/feed/rss",
+      "site": "https://www.wired.com",
+      "category": "英文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-17",
+      "name": "MIT Technology Review",
+      "url": "https://www.technologyreview.com/feed/",
+      "site": "https://www.technologyreview.com",
+      "category": "英文科技",
+      "tags": [
+        "科技",
+        "AI"
+      ]
+    },
+    {
+      "id": "rec-18",
+      "name": "IEEE Spectrum",
+      "url": "https://spectrum.ieee.org/feeds/feed.rss",
+      "site": "https://spectrum.ieee.org",
+      "category": "英文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-19",
+      "name": "TechCrunch",
+      "url": "https://techcrunch.com/feed/",
+      "site": "https://techcrunch.com",
+      "category": "英文科技",
+      "tags": [
+        "科技",
+        "商业"
+      ]
+    },
+    {
+      "id": "rec-20",
+      "name": "Stratechery",
+      "url": "https://stratechery.com/feed/",
+      "site": "https://stratechery.com",
+      "category": "英文科技",
+      "tags": [
+        "科技",
+        "商业"
+      ]
+    },
+    {
+      "id": "rec-21",
+      "name": "Daring Fireball",
+      "url": "https://daringfireball.net/feeds/main",
+      "site": "https://daringfireball.net",
+      "category": "英文科技",
+      "tags": [
+        "科技"
+      ]
+    },
+    {
+      "id": "rec-22",
+      "name": "Simon Willison",
+      "url": "https://simonwillison.net/atom/everything/",
+      "site": "https://simonwillison.net",
+      "category": "英文科技",
+      "tags": [
+        "开发",
+        "AI"
+      ]
+    },
+    {
+      "id": "rec-23",
+      "name": "Martin Fowler",
+      "url": "https://martinfowler.com/feed.atom",
+      "site": "https://martinfowler.com",
+      "category": "英文科技",
+      "tags": [
+        "开发"
+      ]
+    },
+    {
+      "id": "rec-24",
+      "name": "Coding Horror",
+      "url": "https://blog.codinghorror.com/rss/",
+      "site": "https://blog.codinghorror.com",
+      "category": "英文科技",
+      "tags": [
+        "开发"
+      ]
+    },
+    {
+      "id": "rec-25",
+      "name": "FT中文网",
+      "url": "https://www.ftchinese.com/rss/news",
+      "site": "https://www.ftchinese.com",
+      "category": "财经",
+      "tags": [
+        "财经"
+      ]
+    },
+    {
+      "id": "rec-26",
+      "name": "The Economist",
+      "url": "https://www.economist.com/finance-and-economics/rss.xml",
+      "site": "https://www.economist.com",
+      "category": "财经",
+      "tags": [
+        "财经",
+        "经济"
+      ]
+    },
+    {
+      "id": "rec-27",
+      "name": "Federal Reserve",
+      "url": "https://www.federalreserve.gov/feeds/press_all.xml",
+      "site": "https://www.federalreserve.gov",
+      "category": "财经",
+      "tags": [
+        "经济",
+        "央行"
+      ]
+    },
+    {
+      "id": "rec-28",
+      "name": "ECB",
+      "url": "https://www.ecb.europa.eu/rss/press.html",
+      "site": "https://www.ecb.europa.eu",
+      "category": "财经",
+      "tags": [
+        "经济",
+        "央行"
+      ]
+    },
+    {
+      "id": "rec-29",
+      "name": "Liberty Street Economics",
+      "url": "https://libertystreeteconomics.newyorkfed.org/feed/",
+      "site": "https://libertystreeteconomics.newyorkfed.org",
+      "category": "财经",
+      "tags": [
+        "经济"
+      ]
+    },
+    {
+      "id": "rec-30",
+      "name": "Marginal Revolution",
+      "url": "https://marginalrevolution.com/feed",
+      "site": "https://marginalrevolution.com",
+      "category": "财经",
+      "tags": [
+        "经济"
+      ]
+    },
+    {
+      "id": "rec-31",
+      "name": "Calculated Risk",
+      "url": "https://calculatedrisk.substack.com/feed",
+      "site": "https://calculatedrisk.substack.com",
+      "category": "财经",
+      "tags": [
+        "经济",
+        "房地产"
+      ]
+    },
+    {
+      "id": "rec-32",
+      "name": "纽约时报中文网",
+      "url": "https://cn.nytimes.com/rss/",
+      "site": "https://cn.nytimes.com",
+      "category": "社会文化",
+      "tags": [
+        "社会",
+        "国际"
+      ]
+    },
+    {
+      "id": "rec-33",
+      "name": "BBC 中文",
+      "url": "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml",
+      "site": "https://feeds.bbci.co.uk",
+      "category": "社会文化",
+      "tags": [
+        "社会",
+        "国际"
+      ]
+    },
+    {
+      "id": "rec-34",
+      "name": "The Atlantic",
+      "url": "https://www.theatlantic.com/feed/all/",
+      "site": "https://www.theatlantic.com",
+      "category": "社会文化",
+      "tags": [
+        "社会",
+        "文化"
+      ]
+    },
+    {
+      "id": "rec-35",
+      "name": "The New Yorker",
+      "url": "https://www.newyorker.com/feed/everything",
+      "site": "https://www.newyorker.com",
+      "category": "社会文化",
+      "tags": [
+        "文化"
+      ]
+    },
+    {
+      "id": "rec-36",
+      "name": "Aeon",
+      "url": "https://aeon.co/feed.rss",
+      "site": "https://aeon.co",
+      "category": "社会文化",
+      "tags": [
+        "思想",
+        "文化"
+      ]
+    },
+    {
+      "id": "rec-37",
+      "name": "Foreign Affairs",
+      "url": "https://www.foreignaffairs.com/rss.xml",
+      "site": "https://www.foreignaffairs.com",
+      "category": "社会文化",
+      "tags": [
+        "国际"
+      ]
+    },
+    {
+      "id": "rec-38",
+      "name": "Our World in Data",
+      "url": "https://ourworldindata.org/atom.xml",
+      "site": "https://ourworldindata.org",
+      "category": "社会文化",
+      "tags": [
+        "数据",
+        "社会"
+      ]
+    },
+    {
+      "id": "rec-39",
+      "name": "The Marginalian",
+      "url": "https://www.themarginalian.org/feed/",
+      "site": "https://www.themarginalian.org",
+      "category": "社会文化",
+      "tags": [
+        "思想",
+        "文化"
+      ]
+    },
+    {
+      "id": "rec-40",
+      "name": "端传媒",
+      "url": "https://theinitium.com/feed/",
+      "site": "https://theinitium.com",
+      "category": "社会文化",
+      "tags": [
+        "社会",
+        "国际"
+      ]
+    }
+  ]
+}

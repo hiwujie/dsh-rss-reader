@@ -38,8 +38,7 @@
   "files": [
     "README.md",
     "NOTICE",
-    "vendor",
-    "src/data/independent-blogs.json",
+    "src/data/recommended-feeds.json",
     "icon.svg",
     "cordis.patch.yml",
     "lib"

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import blogCatalog from '../data/independent-blogs.json';
+import feedCatalog from '../data/recommended-feeds.json';
 import { Icon } from './icons.jsx';
 
-const catalog = blogCatalog.items.map((entry) => ({ ...entry, category: '独立博客' }));
-const topics = [...new Set(blogCatalog.items.flatMap((entry) => entry.tags ?? []))].sort();
+const catalog = feedCatalog.items.map((entry) => ({ ...entry, category: entry.category ?? '精选推荐' }));
+const topics = [...new Set(feedCatalog.items.flatMap((entry) => entry.tags ?? []))].sort();
 
 function feedHost(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); }
@@ -56,7 +56,7 @@ export function Discover({ api, onClose, onAdded, onRead }) {
   return <div className="qmrss-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <div className="qmrss-dialog qrs-discover" role="dialog" aria-modal="true" aria-label="探索订阅">
       <header className="qrs-discover-head">
-        <div><h3>探索订阅</h3><p>从独立博客清单找到感兴趣的内容，或直接输入 RSS 地址。</p></div>
+        <div><h3>探索订阅</h3><p>从精选的知名媒体、机构与技术博客中发现内容，或直接输入 RSS 地址。</p></div>
         <button type="button" className="qrs-icon" aria-label="关闭探索" title="关闭" onClick={onClose}><Icon name="x" /></button>
       </header>
       <div className="qrs-discover-filters">
@@ -64,7 +64,7 @@ export function Discover({ api, onClose, onAdded, onRead }) {
           <label className="qrs-discover-search" style={{ flex: 1 }}><Icon name="rss" /><input aria-label="RSS 地址" placeholder="直接输入 RSS / Atom 地址…" value={url} onChange={(event) => setUrl(event.target.value)} /></label>
           <button type="submit" className="qrs-discover-add" disabled={Boolean(busy) || !url.trim()}>{busy === url.trim() ? '添加中…' : '添加'}</button>
         </form>
-        <label className="qrs-discover-search"><Icon name="search" /><input autoFocus aria-label="搜索独立博客" placeholder="搜索博客、标签或地址" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="qrs-discover-search"><Icon name="search" /><input autoFocus aria-label="搜索推荐源" placeholder="搜索名称、标签或地址" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <div className="qrs-discover-filter-line"><span>{visible.length} 个结果</span><select aria-label="主题标签" value={topic} onChange={(event) => setTopic(event.target.value)}><option value="">全部主题</option>{topics.map((tag) => <option key={tag}>{tag}</option>)}</select></div>
       </div>
       <div className="qrs-discover-results">
@@ -78,11 +78,11 @@ export function Discover({ api, onClose, onAdded, onRead }) {
           </div>;
         })}
         {visible.length > limit && <button type="button" className="qrs-discover-more" onClick={() => setLimit((current) => current + 40)}>显示更多</button>}
-        {!visible.length && <div className="qrs-discover-empty">没有找到匹配的独立博客</div>}
+        {!visible.length && <div className="qrs-discover-empty">没有找到匹配的推荐源</div>}
       </div>
       <footer className="qrs-discover-foot">
         {message && <div className="qrs-discover-message" role="status">{message}</div>}
-        <span>独立博客来自 <a href={blogCatalog.source} target="_blank" rel="noreferrer">Tim Qian 目录</a> · MIT</span>
+        <span>精选源来自各媒体与机构的官方 RSS · 最近校验 {feedCatalog.verifiedAt}</span>
       </footer>
     </div>
   </div>;

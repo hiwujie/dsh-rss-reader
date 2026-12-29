@@ -1,0 +1,62 @@
+name: 推荐订阅源 / Recommend a feed
+description: 推荐一个安全、可靠、近期仍在更新的 RSS/Atom 源
+title: "[订阅源推荐] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢推荐！提交前请确认：
+
+        - 这是该媒体、机构或博客的官方 RSS / Atom 地址；
+        - 最近 3 个月内有更新；
+        - 不包含跳转页、博彩、色情等可疑或恶意内容。
+  - type: input
+    id: name
+    attributes:
+      label: 源名称 / Feed name
+      placeholder: 例如：少数派
+    validations:
+      required: true
+  - type: input
+    id: url
+    attributes:
+      label: RSS / Atom 地址
+      placeholder: https://example.com/feed
+    validations:
+      required: true
+  - type: input
+    id: site
+    attributes:
+      label: 官网 / Website
+      placeholder: https://example.com
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: 推荐分类
+      options:
+        - 中文科技
+        - 英文科技
+        - 财经
+        - 社会文化
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: 推荐理由 / Why recommend
+      description: 这个源主要写什么？为什么值得推荐？
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交前确认
+      options:
+        - label: 我确认这是官方 RSS/Atom 地址，且最近 3 个月内有更新
+          required: true
+        - label: 我确认该地址没有可疑跳转或恶意内容
+          required: true

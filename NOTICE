@@ -15,9 +15,10 @@ Modifications by the DSH RSS Reader maintainers, dated 2026-12-23:
   Podscribe podcast catalog, and the link-collection lab.
 - Removed the Qiaomu service-address setting, donation/WeChat QR images and
   related about-page links, and the podcast recommendation catalog.
-- Kept the bundled independent-blog catalog (src/data/independent-blogs.json)
-  from chinese-independent-blogs, distributed under the MIT license; see
-  vendor/chinese-independent-blogs/LICENSE.
+- Replaced the bundled chinese-independent-blogs community catalog with a
+  curated list of 40 official RSS/Atom feeds from well-known media,
+  institutions and technical blogs (src/data/recommended-feeds.json),
+  verified on 2026-12-29.
 - Added a one-time migration that copies existing data from the legacy
   storages/qiaomu-rss directory to storages/dsh-rss-reader without deleting
   the original.
