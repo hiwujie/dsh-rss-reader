@@ -29,18 +29,18 @@
 
 ```bash
 # 桌面端 profile 为 desktop；Web 端请把 desktop 换成 web
-dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.4.2/dsh-rss-reader-0.4.2.tgz
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.4.3/dsh-rss-reader-0.4.3.tgz
 ```
 
 也可以先从 [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 下载 `.tgz`，再本地安装：
 
 ```bash
-dsh plugin --profile desktop add ./dsh-rss-reader-0.4.2.tgz
+dsh plugin --profile desktop add ./dsh-rss-reader-0.4.3.tgz
 ```
 
 安装完成后，在 DSH 侧边栏打开 **RSS Reader**。如果侧边栏还没有出现，重新启动 DSH 即可。
 
-> 当前版本 **v0.4.2**，适配 DeepSeek Harness 0.4.0-rc.1。更新时，把命令里的版本号换成 [最新 Release](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 的版本即可。
+> 当前版本 **v0.4.3**，适配 DeepSeek Harness 0.4.0-rc.1。更新时，把命令里的版本号换成 [最新 Release](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 的版本即可。
 
 ## 三步上手
 
@@ -141,8 +141,8 @@ git clone https://github.com/hiwujie/dsh-rss-reader.git
 cd dsh-rss-reader
 npm ci
 npm run check   # 构建 + 全部测试 + 包校验 + DSH 兼容检查
-npm pack        # 生成 dsh-rss-reader-0.4.2.tgz
-dsh plugin --profile desktop add dsh-rss-reader-0.4.2.tgz
+npm pack        # 生成 dsh-rss-reader-0.4.3.tgz
+dsh plugin --profile desktop add dsh-rss-reader-0.4.3.tgz
 ```
 
 `src/` 是源码，`lib/` 是构建产物（随仓库一起提交）；只构建用 `npm run build`。欢迎在 Issue 里反馈问题或提交 PR，参与前请阅读 [CONTRIBUTING](CONTRIBUTING.md)。
@@ -169,7 +169,7 @@ dsh plugin --profile desktop add dsh-rss-reader-0.4.2.tgz
 Requires [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.4.0-rc.1+ (0.4.x) and Node.js 24.9+.
 
 ```bash
-dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.4.2/dsh-rss-reader-0.4.2.tgz
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.4.3/dsh-rss-reader-0.4.3.tgz
 ```
 
 Replace `desktop` with your DSH profile if needed (for example `web`), then open **RSS Reader** from the DSH sidebar. You can also download the tarball from [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) and install it locally.
