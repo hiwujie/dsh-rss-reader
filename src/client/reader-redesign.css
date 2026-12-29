@@ -119,7 +119,8 @@
 .qrs-root button.qrs-entry.qrs-selected:hover { background: color-mix(in srgb, var(--qrs-accent) 14%, var(--qrs-bg)); }
 .qrs-unread-dot, .qrs-read-dot { left: 7px; margin-top: 9px; }
 .qrs-entry-meta { color: var(--qrs-muted); font-size: 11.5px; }
-.qrs-source-name { font-weight: 550; }
+/* 500, not 550: CJK fallback fonts that only ship 400/700 would snap 550 to bold. */
+.qrs-source-name { font-weight: 500; }
 .qrs-entry h3 { font-size: 15.5px; font-weight: 650; line-height: 23px; letter-spacing: -.008em; }
 .qrs-entry.qrs-read h3 { font-weight: 430; opacity: .72; }
 .qrs-entry.qrs-read .qrs-summary { color: var(--qrs-muted); }

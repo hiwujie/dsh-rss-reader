@@ -90,6 +90,8 @@ let unblockArticle;
 let renamedChannelName = '测试源';
 let renamedSubscriptionName = '透明创业实验';
 let currentSourceGroup = 'AI 与技术';
+let currentSourceUrl = 'https://blog.t9t.io/atom.xml';
+let currentSourceHeaders = '';
 const knownGroups = new Set([currentSourceGroup]);
 let feedRemoved = false;
 let failUpdate = false;
@@ -116,8 +118,10 @@ const api = new Proxy({}, {
             currentSourceGroup = args[0].group;
             if (currentSourceGroup) knownGroups.add(currentSourceGroup);
           }
+          if (typeof args[0].url === 'string') currentSourceUrl = args[0].url;
+          if (typeof args[0].requestHeaders === 'string') currentSourceHeaders = args[0].requestHeaders;
         }
-        return Promise.resolve({ id: args[0]?.id, name: args[0]?.name });
+        return Promise.resolve({ id: args[0]?.id, name: args[0]?.name, url: currentSourceUrl, requestHeaders: currentSourceHeaders });
       }
       if (name === 'removeSubscription') {
         if (failRemove) return Promise.reject(new Error('测试退订失败'));
@@ -132,12 +136,12 @@ const api = new Proxy({}, {
       if (name === 'listChannels') return Promise.resolve({ channels: [
         { key: 'all', kind: 'aggregate', name: '全部订阅', articleCount: ARTICLES.length, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, total: 0 },
         ...[...knownGroups].map((name) => ({ key: `group:${name}`, kind: 'aggregate', name, articleCount: !feedRemoved && currentSourceGroup === name ? ARTICLES.length : 0, unread: !feedRemoved && currentSourceGroup === name ? [...readState.values()].filter((read) => !read).length : 0, favoriteCount: !feedRemoved && currentSourceGroup === name ? [...favoriteState.values()].filter(Boolean).length : 0, total: 0 })),
-        ...(feedRemoved ? [] : [{ key: 'feed:abc', kind: 'feed', name: renamedChannelName, group: currentSourceGroup || undefined, url: 'https://example.org/rss', unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, articleCount: ARTICLES.length, total: ARTICLES.length }]),
+        ...(feedRemoved ? [] : [{ key: 'feed:abc', kind: 'feed', name: renamedChannelName, group: currentSourceGroup || undefined, url: currentSourceUrl, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, articleCount: ARTICLES.length, total: ARTICLES.length }]),
         { key: 'feed:featured', kind: 'feed', name: '潮流周刊 · Tw93', url: 'https://weekly.tw93.fun/rss.xml', iconUrl: 'https://example.org/cover.png', unread: 0, favoriteCount: 0, articleCount: 0, total: 0 },
       ] });
       if (name === 'getSettings') return Promise.resolve({ settings: { defaultVersion: 'original', fontSize: 19, lineHeight: 1.9, textWidth: 36, readingFont: 'serif', readingTheme: 'auto', showImages: true, aiAssist: true, feedProxyMode: 'inherit', feedProxyUrl: '' } });
       if (name === 'listSubscriptions') return Promise.resolve({ subscriptions: [
-        ...(feedRemoved ? [] : [{ id: 'abc', name: renamedSubscriptionName, url: 'https://blog.t9t.io/atom.xml', group: currentSourceGroup, addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 2 }]),
+        ...(feedRemoved ? [] : [{ id: 'abc', name: renamedSubscriptionName, url: currentSourceUrl, group: currentSourceGroup, requestHeaders: currentSourceHeaders, addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 2 }]),
         { id:'featured', name:'潮流周刊 · Tw93', url:'https://weekly.tw93.fun/rss.xml', group: '', addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 0 },
       ] });
       if (name === 'listEntries') return Promise.resolve(args[0]?.cursor
@@ -681,14 +685,74 @@ if (!container.querySelector('.qrs-settings-page') || !container.querySelector('
 container.querySelector('.qrs-settings-head button[aria-label="关闭设置"]').click();
 await tick();
 
+container.querySelectorAll('.qrs-entry')[0].click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (!container.querySelector('.qrs-article')) throw new Error('could not open an article from the source before editing its URL');
 await openFeedMenu();
 contextItem('订阅源属性').click();
 await tick(); await tick();
 let sourceDialog = container.querySelector('[role="dialog"][aria-label="订阅源属性"]');
 if (!sourceDialog) throw new Error('source properties dialog did not open');
-if (!sourceDialog.textContent.includes('https://blog.t9t.io/atom.xml') || !sourceDialog.textContent.includes('AI 与技术') || !sourceDialog.textContent.includes('文章数量')) throw new Error('source properties are missing current subscription details');
-container.querySelector('button[aria-label="关闭订阅源属性"]').click();
+const sourceUrlInput = sourceDialog.querySelector('input[aria-label="订阅地址"]');
+if (!sourceUrlInput || sourceUrlInput.value !== 'https://blog.t9t.io/atom.xml' || !sourceDialog.textContent.includes('AI 与技术') || !sourceDialog.textContent.includes('文章数量')) throw new Error('source properties are missing current subscription details');
+// Selecting the address with the mouse can release outside the dialog; the
+// browser then reports the backdrop as the click target. That must not close.
+const propertiesBackdrop = sourceDialog.parentElement;
+sourceUrlInput.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+propertiesBackdrop.dispatchEvent(new dom.window.MouseEvent('mouseup', { bubbles: true, button: 0 }));
+propertiesBackdrop.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, button: 0 }));
 await tick();
+if (!container.querySelector('[role="dialog"][aria-label="订阅源属性"]')) throw new Error('drag-selecting the subscription URL out of the dialog must not dismiss the properties dialog');
+const saveUrlButton = () => [...sourceDialog.querySelectorAll('button')].find((node) => ['保存更改', '保存中…'].includes(node.textContent.trim()));
+if (!saveUrlButton()?.disabled) throw new Error('an unchanged subscription URL should not be saveable');
+setValue(sourceUrlInput, ''); await tick();
+if (!saveUrlButton()?.disabled) throw new Error('a blank subscription URL should not be saveable');
+setValue(sourceUrlInput, 'https://mirror.example/feed.xml'); await tick();
+if (saveUrlButton()?.disabled) throw new Error('a changed subscription URL should be saveable');
+failUpdate = true;
+saveUrlButton().click();
+await tick(); await tick();
+if (!sourceDialog.querySelector('[role="alert"]')?.textContent.includes('修改订阅地址失败') || sourceDialog.querySelector('input[aria-label="订阅地址"]')?.value !== 'https://mirror.example/feed.xml') throw new Error('failed URL update must report the error and keep the entered URL');
+failUpdate = false;
+saveUrlButton().click();
+for (let i = 0; i < 6; i += 1) await tick();
+if (container.querySelector('[role="dialog"][aria-label="订阅源属性"]')) throw new Error('successful URL update should close the properties dialog');
+if (!apiArgs.some((call) => call.name === 'updateSubscription' && call.args[0]?.id === 'abc' && call.args[0]?.url === 'https://mirror.example/feed.xml' && call.args[0]?.requestHeaders === '' && call.args[0]?.name === undefined && call.args[0]?.group === undefined)) throw new Error('URL update should send only the canonical id, the new URL and its header setting');
+if (container.querySelector('.qrs-article')) throw new Error('updating the URL should close the article opened from that source');
+if (!feedRow()) throw new Error('updating the URL removed the source');
+
+container.querySelectorAll('.qrs-entry')[0].click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (!container.querySelector('.qrs-article')) throw new Error('could not open an article before editing only the custom headers');
+await openFeedMenu();
+contextItem('订阅源属性').click();
+await tick(); await tick();
+sourceDialog = container.querySelector('[role="dialog"][aria-label="订阅源属性"]');
+if (!sourceDialog) throw new Error('source properties dialog did not reopen');
+const headersInput = sourceDialog.querySelector('textarea[aria-label="自定义请求头"]');
+if (!headersInput) throw new Error('source properties dialog is missing the optional custom-headers field');
+const saveHeadersButton = () => [...sourceDialog.querySelectorAll('button')].find((node) => ['保存更改', '保存中…'].includes(node.textContent.trim()));
+if (!saveHeadersButton()?.disabled) throw new Error('unchanged URL and headers should not be saveable');
+const setAreaValue = (area, value) => { Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(area, value); area.dispatchEvent(new dom.window.Event('input', { bubbles: true })); };
+setAreaValue(headersInput, 'Cookie: datadome=test-cookie');
+await tick();
+if (saveHeadersButton()?.disabled) throw new Error('changing custom headers should be saveable without changing the URL');
+saveHeadersButton().click();
+for (let i = 0; i < 6; i += 1) await tick();
+if (container.querySelector('[role="dialog"][aria-label="订阅源属性"]')) throw new Error('saving custom headers should close the properties dialog');
+if (!apiArgs.some((call) => call.name === 'updateSubscription' && call.args[0]?.id === 'abc' && call.args[0]?.url === 'https://mirror.example/feed.xml' && call.args[0]?.requestHeaders === 'Cookie: datadome=test-cookie')) throw new Error('saving custom headers should send them with the subscription id and URL');
+if (!container.querySelector('.qrs-article')) throw new Error('changing only custom headers should keep the open article');
+
+await openFeedMenu();
+contextItem('订阅源属性').click();
+await tick(); await tick();
+sourceDialog = container.querySelector('[role="dialog"][aria-label="订阅源属性"]');
+if (!sourceDialog) throw new Error('source properties dialog did not reopen for backdrop check');
+const reopenedBackdrop = sourceDialog.parentElement;
+reopenedBackdrop.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+reopenedBackdrop.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, button: 0 }));
+await tick();
+if (container.querySelector('[role="dialog"][aria-label="订阅源属性"]')) throw new Error('clicking the backdrop itself should still close the properties dialog');
 
 await openFeedMenu();
 contextItem('重命名订阅源').click();

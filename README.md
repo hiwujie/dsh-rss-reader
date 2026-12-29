@@ -54,7 +54,7 @@ dsh plugin --profile desktop add ./dsh-rss-reader-0.4.2.tgz
 
 ### 订阅：把想读的源收进来
 
-- **常驻订阅源树**：分组、未读数和折叠状态一目了然；右键可查看属性、重命名、移动到文件夹或取消关注。
+- **常驻订阅源树**：分组、未读数和折叠状态一目了然；右键可查看属性并修改订阅地址（保存前会校验新源，匹配上的文章尽量保留已读、收藏与 AI 版本）、重命名、移动到文件夹或取消关注。属性页还提供可选的「自定义请求头」，用于需要浏览器 Cookie 才能抓取的源（如 WSJ 中文网），Cookie 仅保存在本机。
 - **只看有更新的源**：一键筛选出有未读文章的订阅源。
 - **探索与添加**：浏览内置的独立博客目录，按名称或标签搜索，或直接输入 RSS 地址订阅；普通网页若声明了标准 RSS/Atom 自动发现链接会自动识别，否则明确提示该地址不是订阅源。
 - **OPML 导入 / 导出**：支持文件、粘贴文本或远程地址导入，也能导出带走全部订阅。
@@ -166,6 +166,6 @@ Replace `desktop` with your DSH profile if needed (for example `web`), then open
 
 ### More
 
-Supports RSS 2.x, RSS 1.0 (RDF) and Atom 1.0; OPML import / export; two- or three-column reading layouts; unread and favorite filters with search; adjustable typography and seven reading themes; audio and video in articles; feed proxy options; and eight `dshrss_*` agent tools for reading and managing feeds from chat.
+Supports RSS 2.x, RSS 1.0 (RDF) and Atom 1.0; OPML import / export; editing a subscription's URL from its properties (validated before replacing entries, with read/favorite/AI state carried over for matching entries) and optional custom request headers for protected feeds such as WSJ Chinese (stored locally); two- or three-column reading layouts; unread and favorite filters with search; adjustable typography and seven reading themes; audio and video in articles; feed proxy options; and eight `dshrss_*` agent tools for reading and managing feeds from chat.
 
 DSH RSS Reader is a community plugin, modified from [qiaomu-rss-dsh](https://github.com/joeseesun/qiaomu-rss-dsh) under GPL-3.0-only. It is not maintained or endorsed by DeepSeek. See [NOTICE](NOTICE) for attribution and modification notes. Data is stored locally under `<DSH home>/storages/dsh-rss-reader/`; AI features use your configured Harness model.

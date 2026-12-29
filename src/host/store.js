@@ -293,6 +293,95 @@ export class RssStore {
     return this.data.ai[key]?.[kind];
   }
 
+  // ---- subscription entry migration ------------------------------------
+
+  /**
+   * Carry per-entry user state from an old set of feed entries to a freshly
+   * parsed set, matching by entry id first and link second. State for entries
+   * that do not match is dropped, along with their cached article metadata
+   * and bodies. The new entries keep their canonical keys (derived from the
+   * new feed URL), so later refreshes recognize the same entries.
+   */
+  async migrateSubscriptionEntries(oldEntries, newEntries) {
+    await this.loadBodies();
+
+    const byId = new Map();
+    const byUrl = new Map();
+    for (const entry of newEntries ?? []) {
+      if (entry.id && !byId.has(entry.id)) byId.set(entry.id, entry.key);
+      if (entry.url && !byUrl.has(entry.url)) byUrl.set(entry.url, entry.key);
+    }
+    const oldKeys = new Set();
+    const mapping = new Map();
+    const usedNew = new Set();
+    for (const entry of oldEntries ?? []) {
+      if (!entry?.key) continue;
+      oldKeys.add(entry.key);
+      const target = (entry.id ? byId.get(entry.id) : undefined) ?? (entry.url ? byUrl.get(entry.url) : undefined);
+      if (target && target !== entry.key && !usedNew.has(target)) {
+        mapping.set(entry.key, target);
+        usedNew.add(target);
+      }
+    }
+    if (oldKeys.size === 0) return 0;
+
+    // Carry read timestamps, favorites and AI-generated versions. If the
+    // target key already has a record, keep it instead of overwriting.
+    for (const field of ['read', 'favorites', 'ai']) {
+      const bucket = this.data[field] ??= {};
+      for (const [oldKey, newKey] of mapping) {
+        if (!(oldKey in bucket)) continue;
+        if (!(newKey in bucket)) bucket[newKey] = bucket[oldKey];
+        delete bucket[oldKey];
+      }
+      for (const oldKey of oldKeys) {
+        if (!mapping.has(oldKey)) delete bucket[oldKey];
+      }
+    }
+
+    if (Array.isArray(this.data.annotations)) {
+      const next = [];
+      for (const item of this.data.annotations) {
+        if (item && typeof item.key === 'string' && oldKeys.has(item.key)) {
+          const newKey = mapping.get(item.key);
+          if (newKey) next.push(item.key === newKey ? item : { ...item, key: newKey });
+        } else {
+          next.push(item);
+        }
+      }
+      this.data.annotations = next;
+    }
+
+    if (Array.isArray(this.data.recent)) {
+      const seen = new Set();
+      const next = [];
+      for (const key of this.data.recent) {
+        const mapped = mapping.get(key) ?? (oldKeys.has(key) ? undefined : key);
+        if (!mapped || seen.has(mapped)) continue;
+        seen.add(mapped);
+        next.push(mapped);
+      }
+      this.data.recent = next;
+    }
+
+    if (this.data.companionContexts && typeof this.data.companionContexts === 'object') {
+      for (const [sessionId, context] of Object.entries(this.data.companionContexts)) {
+        if (!context || typeof context !== 'object' || typeof context.key !== 'string' || !oldKeys.has(context.key)) continue;
+        const newKey = mapping.get(context.key);
+        if (newKey) context.key = newKey;
+        else delete this.data.companionContexts[sessionId];
+      }
+    }
+
+    // Cached article metadata/bodies are rebuilt from the new entries on the
+    // next open; the old copies would otherwise be unreachable.
+    for (const oldKey of oldKeys) delete this.data.articles[oldKey];
+    this.bodies.delete([...oldKeys]);
+    this.touch();
+    this.bodies.touch();
+    return mapping.size;
+  }
+
   // ---- subscriptions ----------------------------------------------------
 
   addSubscription(sub) {

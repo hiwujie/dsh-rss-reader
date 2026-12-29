@@ -14,7 +14,7 @@ import { readingMaterial, readingScopeInstruction } from '../reading-scope.js';
 import { VideoPlayerServer } from './video-player.js';
 import { REWRITE_PROMPT_VERSION, createGenerationGuard, generateRewrite, generateTranslation } from './ai.js';
 import { createToolDefinitions } from './tools.js';
-import { clearSystemProxyCache, createFeedDispatcherFromRoute, fetchFeedText, resolveFeedRoute } from './feed-network.js';
+import { clearSystemProxyCache, createFeedDispatcherFromRoute, feedRequestHeaders, fetchFeedText, normalizeRequestHeaders, resolveFeedRoute } from './feed-network.js';
 
 const REFRESH_WORKERS = 3;
 const FEED_TIMEOUT_MS = 20_000;
@@ -346,8 +346,12 @@ export class RssService extends TypertRemoteService {
   }
 
   async refreshSubscription(sub) {
+    const url = sub.url;
     try {
-      const xml = await this.fetchFeed(sub.url);
+      const xml = await this.fetchFeed(url, sub.requestHeaders);
+      // A URL edit may have committed while this request was in flight; the
+      // old feed must not be merged back into the replacement entries.
+      if (sub.url !== url) return 0;
       const parsed = parseFeed(xml, sub.url);
       sub.name = sub.name || parsed.title;
       if (parsed.iconUrl) sub.iconUrl = parsed.iconUrl;
@@ -389,6 +393,41 @@ export class RssService extends TypertRemoteService {
   // Subscriptions & OPML
   // ------------------------------------------------------------------
 
+  /**
+   * Fetch and parse one feed address, following the standard HTML
+   * auto-discovery link when the address is a web page. Invalid pages and
+   * invalid feed documents throw InvalidSubscriptionError; network failures
+   * propagate and carry the last resolved feed URL on `error.feedUrl`.
+   */
+  async resolveFeedSource(input, requestHeaders) {
+    const trimmed = String(input ?? '').trim();
+    if (!/^https?:\/\//i.test(trimmed)) throw new Error('订阅地址必须是 http(s) URL');
+    let feedUrl = trimmed;
+    let document;
+    try {
+      document = await this.fetchFeedDocument(feedUrl, requestHeaders);
+      if (isHtmlDocument(document.text, document.contentType)) {
+        const discovered = discoverFeedUrl(document.text, document.url || feedUrl);
+        if (!discovered) {
+          throw new InvalidSubscriptionError('这个地址是普通网页，不是 RSS/Atom 订阅源。请在网页上找到 RSS 图标，复制对应的订阅地址后再试。');
+        }
+        feedUrl = discovered;
+        document = await this.fetchFeedDocument(feedUrl, requestHeaders);
+        if (isHtmlDocument(document.text, document.contentType)) {
+          throw new InvalidSubscriptionError(`网页声明的订阅地址返回的仍是普通网页，不是 RSS/Atom 订阅源：${feedUrl}`);
+        }
+      }
+    } catch (error) {
+      if (error && typeof error === 'object') error.feedUrl = feedUrl;
+      throw error;
+    }
+    try {
+      return { feedUrl, parsed: parseFeed(document.text, feedUrl) };
+    } catch (error) {
+      throw new InvalidSubscriptionError(`无法识别为 RSS/Atom 订阅源：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   async listSubscriptions() {
     await this.ready;
     return {
@@ -401,16 +440,18 @@ export class RssService extends TypertRemoteService {
         lastFetchedAt: sub.lastFetchedAt,
         lastError: sub.lastError,
         entryCount: (sub.entries ?? []).length,
+        ...(sub.requestHeaders ? { requestHeaders: sub.requestHeaders } : {}),
         ...(sub.iconUrl ? { iconUrl: sub.iconUrl } : {}),
       })),
     };
   }
 
   async addSubscription(request) {
-    const { url, name, group } = request ?? {};
+    const { url, name, group, requestHeaders } = request ?? {};
     await this.ready;
     const trimmed = String(url ?? '').trim();
     if (!/^https?:\/\//i.test(trimmed)) throw new Error('订阅地址必须是 http(s) URL');
+    const normalizedHeaders = normalizeRequestHeaders(requestHeaders);
     if (this.store.data.subscriptions.length >= 100) throw new Error('个人订阅最多 100 个');
     const existing = this.store.findSubscriptionByUrl(trimmed);
     if (existing) throw new Error(`该订阅已存在: ${existing.name}`);
@@ -424,38 +465,26 @@ export class RssService extends TypertRemoteService {
     let iconUrl;
     let siteUrl;
     let feedUrl = trimmed;
-    let xml;
+    let parsed;
     try {
-      let document = await this.fetchFeedDocument(feedUrl);
-      if (isHtmlDocument(document.text, document.contentType)) {
-        const discovered = discoverFeedUrl(document.text, document.url || feedUrl);
-        if (!discovered) {
-          throw new InvalidSubscriptionError('这个地址是普通网页，不是 RSS/Atom 订阅源。请在网页上找到 RSS 图标，复制对应的订阅地址后再试。');
-        }
-        feedUrl = discovered;
-        const duplicate = this.store.findSubscriptionByUrl(feedUrl);
-        if (duplicate) throw new InvalidSubscriptionError(`该订阅已存在: ${duplicate.name}`);
-        document = await this.fetchFeedDocument(feedUrl);
-        if (isHtmlDocument(document.text, document.contentType)) {
-          throw new InvalidSubscriptionError(`网页声明的订阅地址返回的仍是普通网页，不是 RSS/Atom 订阅源：${feedUrl}`);
-        }
-      }
-      xml = document.text;
+      const resolved = await this.resolveFeedSource(trimmed, normalizedHeaders);
+      feedUrl = resolved.feedUrl;
+      const duplicate = this.store.findSubscriptionByUrl(feedUrl);
+      if (duplicate) throw new InvalidSubscriptionError(`该订阅已存在: ${duplicate.name}`);
+      parsed = resolved.parsed;
     } catch (error) {
+      feedUrl = error?.feedUrl ?? feedUrl;
       if (error instanceof InvalidSubscriptionError) throw error;
+      const duplicate = this.store.findSubscriptionByUrl(feedUrl);
+      if (duplicate) throw new InvalidSubscriptionError(`该订阅已存在: ${duplicate.name}`);
       status = 'error';
       lastError = error instanceof Error ? error.message : String(error);
     }
-    if (status === 'ok') {
-      try {
-        const parsed = parseFeed(xml, feedUrl);
-        entries = parsed.entries;
-        feedTitle = parsed.title;
-        iconUrl = parsed.iconUrl;
-        siteUrl = parsed.siteUrl;
-      } catch (error) {
-        throw new InvalidSubscriptionError(`无法识别为 RSS/Atom 订阅源：${error instanceof Error ? error.message : String(error)}`);
-      }
+    if (parsed) {
+      entries = parsed.entries;
+      feedTitle = parsed.title;
+      iconUrl = parsed.iconUrl;
+      siteUrl = parsed.siteUrl;
     }
     const sub = {
       id: `feed:${hashKey(feedUrl)}`,
@@ -468,6 +497,7 @@ export class RssService extends TypertRemoteService {
       lastError,
       ...(iconUrl ? { iconUrl } : {}),
       ...(siteUrl ? { siteUrl } : {}),
+      ...(normalizedHeaders ? { requestHeaders: normalizedHeaders } : {}),
       entries: entries.map((entry) => ({ ...entry, channelName: displayName || feedTitle || trimmed })),
     };
     this.store.addSubscription(sub);
@@ -485,15 +515,62 @@ export class RssService extends TypertRemoteService {
   }
 
   async updateSubscription(request) {
-    const { id, name, group } = request ?? {};
+    const { id, name, group, url, requestHeaders } = request ?? {};
     await this.ready;
     const sub = this.store.subscriptionById(id);
     if (!sub) throw new Error(`no subscription ${id}`);
+    const normalizedHeaders = requestHeaders !== undefined ? normalizeRequestHeaders(requestHeaders) : (sub.requestHeaders ?? '');
+    const headersChanged = normalizedHeaders !== (sub.requestHeaders ?? '');
+
+    // Resolve and validate a replacement feed before changing anything, so a
+    // bad or unreachable URL leaves the existing subscription untouched.
+    let replacement;
+    if (url !== undefined) {
+      const trimmed = String(url ?? '').trim();
+      if (!/^https?:\/\//i.test(trimmed)) throw new Error('订阅地址必须是 http(s) URL');
+      // A changed Cookie/header set must be validated too; clearing headers is
+      // allowed without a fetch so a source can always be reset.
+      const needsFetch = trimmed !== sub.url || (headersChanged && normalizedHeaders !== '');
+      if (needsFetch) {
+        let resolved;
+        try {
+          resolved = await this.resolveFeedSource(trimmed, normalizedHeaders);
+        } catch (error) {
+          if (error instanceof InvalidSubscriptionError) throw error;
+          throw new Error(`无法获取新的订阅源：${error instanceof Error ? error.message : String(error)}`);
+        }
+        const duplicate = this.store.findSubscriptionByUrl(resolved.feedUrl);
+        if (duplicate && duplicate.id !== sub.id) throw new Error(`该订阅已存在: ${duplicate.name}`);
+        replacement = resolved;
+      }
+    }
+
     if (typeof name === 'string' && name.trim() !== '') {
       sub.name = name.trim();
       for (const entry of sub.entries) entry.channelName = sub.name;
     }
     if (typeof group === 'string') sub.group = group.trim() || undefined;
+
+    if (replacement) {
+      const oldEntries = sub.entries ?? [];
+      const fresh = replacement.parsed.entries.map((entry) => ({ ...entry, channelName: sub.name }));
+      await this.store.migrateSubscriptionEntries(oldEntries, fresh);
+      sub.url = replacement.feedUrl;
+      if (normalizedHeaders) sub.requestHeaders = normalizedHeaders;
+      else delete sub.requestHeaders;
+      if (replacement.parsed.iconUrl) sub.iconUrl = replacement.parsed.iconUrl;
+      else delete sub.iconUrl;
+      if (replacement.parsed.siteUrl) sub.siteUrl = replacement.parsed.siteUrl;
+      else delete sub.siteUrl;
+      sub.status = 'ok';
+      delete sub.lastError;
+      sub.lastFetchedAt = Date.now();
+      sub.entries = fresh;
+    } else if (requestHeaders !== undefined) {
+      if (normalizedHeaders) sub.requestHeaders = normalizedHeaders;
+      else delete sub.requestHeaders;
+    }
+
     this.store.touch();
     await this.store.flush();
     return sub;
@@ -637,20 +714,21 @@ export class RssService extends TypertRemoteService {
   }
 
   /** Keep the plugin's own dispatcher and its fetch runtime paired for the full response; release after read. */
-  async fetchFeed(url) {
-    return (await this.fetchFeedDocument(url)).text;
+  async fetchFeed(url, requestHeaders) {
+    return (await this.fetchFeedDocument(url, requestHeaders)).text;
   }
 
   /** Fetch the body together with the metadata needed to recognize web pages. */
-  async fetchFeedDocument(url) {
+  async fetchFeedDocument(url, requestHeaders) {
     const mode = this.store.data.settings?.feedProxyMode ?? 'inherit';
-    if (mode === 'inherit') return fetchTextDocument(url, FEED_TIMEOUT_MS);
+    const headers = feedRequestHeaders(requestHeaders);
+    if (mode === 'inherit') return fetchTextDocument(url, FEED_TIMEOUT_MS, headers);
     const runtime = this.createFeedRuntime?.() ?? await import('undici').catch((cause) => {
       throw new Error('当前 DSH 缺少 undici 运行时，无法为 RSS 启用独立代理', { cause });
     });
     const route = await resolveFeedRoute({ feedProxyMode: mode, feedProxyUrl: this.store.data.settings?.feedProxyUrl ?? '' });
     const dispatcher = await createFeedDispatcherFromRoute(route);
-    const result = await fetchFeedText(url, FEED_TIMEOUT_MS, route, runtime, dispatcher);
+    const result = await fetchFeedText(url, FEED_TIMEOUT_MS, route, runtime, dispatcher, headers);
     try {
       return await readFetchDocument(result.response, url);
     } finally {
@@ -699,13 +777,18 @@ function mergeEntries(cached, fresh) {
 /** Invalid feed documents are input errors, not a temporary outage worth storing. */
 class InvalidSubscriptionError extends Error {}
 
-async function fetchTextDocument(url, timeoutMs) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' });
+async function fetchTextDocument(url, timeoutMs, headers) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow', ...(headers ? { headers } : {}) });
   return readFetchDocument(response, url);
 }
 
 async function readFetchDocument(response, url) {
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+  if (!response.ok) {
+    const hint = response.status === 401 || response.status === 403
+      ? '（站点可能启用了反爬验证；可在订阅源属性 → 高级请求头中填写浏览器 Cookie 后重试）'
+      : '';
+    throw new Error(`HTTP ${response.status} for ${url}${hint}`);
+  }
   const contentType = response.headers.get('content-type') ?? '';
   const buffer = await response.arrayBuffer();
   if (buffer.byteLength > 5 * 1024 * 1024) throw new Error(`feed larger than 5 MB: ${url}`);

@@ -26,6 +26,7 @@ assert.ok(reader.includes("import TYPOGRAPHY from './reader-typography.css'") &&
 const adapted = readFileSync(new URL('../src/client/reader-redesign.css', import.meta.url), 'utf8');
 assert.ok(adapted.includes('.qrs-root.qrs-columns-2.qrs-two-col-list') && adapted.includes('max-width: none;') && adapted.includes('padding-inline: clamp('), 'two-column list and card should fill their reading pane');
 assert.ok(adapted.includes('.qrs-root.qrs-columns-2.qrs-two-col-reader') && adapted.includes('> .qrs-reader > .qrs-article.qrs-article-card'), 'two-column article card needs full adaptive width');
+assert.ok(/\.qrs-source-name\s*\{\s*font-weight:\s*500;\s*\}/.test(adapted), 'source names must use a weight CJK fallback fonts render as regular');
 
 const html = readFileSync(new URL('../src/host/sanitize.js', import.meta.url), 'utf8');
 for (const tag of ['figure', 'figcaption', 'table', 'details', 'summary', 'blockquote', 'h1', 'h6']) assert.ok(html.includes(`'${tag}'`), `sanitizer lost ${tag}`);

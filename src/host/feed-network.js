@@ -14,6 +14,65 @@ let systemProxyCache;
 
 const NO_PROXY_UNSUPPORTED = 'Windows 自动代理脚本（PAC）暂不支持，请在系统中关闭自动配置，或选择自定义 HTTP 代理';
 
+const FEED_BASELINE_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+  'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+  'sec-ch-ua': '"Chromium";v="143", "Google Chrome";v="143", "Not A(Brand";v="24"',
+  'sec-ch-ua-mobile': '?0',
+  'sec-ch-ua-platform': '"Windows"',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'none',
+  'Sec-Fetch-User': '?1',
+  'Upgrade-Insecure-Requests': '1',
+};
+const FORBIDDEN_FEED_HEADERS = new Set(['host', 'content-length', 'connection', 'transfer-encoding', 'upgrade']);
+
+/**
+ * Validate optional per-subscription headers ("Name: value" per line) and
+ * return a normalized text form for storage. Empty input clears the headers.
+ */
+export function normalizeRequestHeaders(input) {
+  if (input === undefined || input === null) return '';
+  if (typeof input !== 'string') throw new Error('自定义请求头必须是文本');
+  const text = input.replace(/\r\n?/g, '\n').trim();
+  if (text.length > 16 * 1024) throw new Error('自定义请求头过长');
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  for (const line of lines) {
+    const colon = line.indexOf(':');
+    if (colon <= 0) throw new Error('请求头格式应为每行一个 Name: value');
+    const name = line.slice(0, colon).trim();
+    const value = line.slice(colon + 1).trim();
+    if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(name)) throw new Error(`无效的请求头名称：${name}`);
+    if (value === '' || /[\r\n]/.test(value)) throw new Error(`无效的请求头值：${name}`);
+    if (FORBIDDEN_FEED_HEADERS.has(name.toLowerCase())) throw new Error(`不允许设置请求头：${name}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Build the outgoing header object. Without custom headers the caller keeps
+ * its existing behavior; once a source needs custom headers (a Cookie for a
+ * DataDome-protected feed, for example) start from a browser navigation
+ * baseline and let the custom lines override it case-insensitively.
+ */
+export function feedRequestHeaders(custom) {
+  const text = normalizeRequestHeaders(custom);
+  if (text === '') return undefined;
+  const headers = { ...FEED_BASELINE_HEADERS };
+  for (const line of text.split('\n')) {
+    const colon = line.indexOf(':');
+    const name = line.slice(0, colon).trim();
+    const value = line.slice(colon + 1).trim();
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === name.toLowerCase()) delete headers[key];
+    }
+    headers[name] = value;
+  }
+  return headers;
+}
+
 /** Normalize one Windows proxy value. Returns undefined for a deliberately unsupported SOCKS value. */
 function normalizeWindowsProxy(value) {
   let text = String(value ?? '').trim();
@@ -173,7 +232,7 @@ export async function createFeedDispatcherFromRoute(route) {
  * UND_ERR_INVALID_ARG. Use the installed runtime's own undici for requests
  * that explicitly select a plugin route; keep global fetch for inherit.
  */
-export async function fetchFeedText(url, timeoutMs, route, runtimeOverride, dispatcherOverride) {
+export async function fetchFeedText(url, timeoutMs, route, runtimeOverride, dispatcherOverride, headers) {
   if (!route || route.kind === 'inherit') throw new Error('inherit route uses DSH global fetch');
   const dispatcher = dispatcherOverride ?? await createFeedDispatcherFromRoute(route);
   // Only explicit routes reach this function; the caller supplies the
@@ -185,7 +244,10 @@ export async function fetchFeedText(url, timeoutMs, route, runtimeOverride, disp
   // Use the dispatcher's own runtime fetch. Electron's bundled global fetch
   // can be another undici build that rejects this handler as INVALID_ARG.
   // The caller owns the dispatcher and closes it after the body settles.
-  return { response: await runtime.fetch(url, { dispatcher, redirect: 'follow', signal }), close: () => dispatcher?.close() };
+  return {
+    response: await runtime.fetch(url, { dispatcher, redirect: 'follow', signal, ...(headers ? { headers } : {}) }),
+    close: () => dispatcher?.close(),
+  };
 }
 
 /** Convenience wrapper used by tests and callers that only need a dispatcher. */

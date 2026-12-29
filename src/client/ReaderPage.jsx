@@ -124,6 +124,11 @@ webview.qrs-video-frame{display:flex}
 .qrs-source-properties dt{color:var(--qrs-muted)}
 .qrs-source-properties dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .qrs-source-properties .is-error{color:var(--dsw-alias-state-error-primary)}
+.qrs-source-advanced{font-size:12px}
+.qrs-source-advanced summary{cursor:pointer;color:var(--qrs-muted);font-size:12px;line-height:1.5}
+.qrs-source-advanced[open] summary{margin-bottom:8px}
+.qrs-source-advanced p{margin:0 0 8px}
+.qrs-source-advanced code{font-size:11px;overflow-wrap:anywhere}
 .qrs-source-dialog-error,.qrs-dialog-error{margin:0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:1.55}
 .qrs-subscription-editor-actions button.qrs-source-danger{background:var(--dsw-alias-state-error-primary);color:#fff}
 .qrs-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:55}
@@ -845,6 +850,43 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     notify(group ? `已移动到文件夹「${group}」` : '已移出文件夹');
   };
 
+  const changeSourceUrl = async (url, requestHeaders) => {
+    const subscription = sourceDialog?.subscription;
+    if (!subscription) return;
+    const channelKey = sourceDialog.channel?.key;
+    const urlChanged = url !== subscription.url;
+    await api.updateSubscription({ id: subscription.id, url, requestHeaders });
+    const opened = selected?.article;
+    const wasArticle = urlChanged && Boolean(opened) && (
+      opened.channelKey === channelKey
+      || opened.channelKey === subscription.name
+      || opened.channelKey === sourceDialog.channel?.name
+      || opened.channelName === subscription.name
+      || opened.channelName === sourceDialog.channel?.name
+    );
+    setSourceDialog(null);
+    if (wasArticle) {
+      const oldKey = opened.key;
+      articleRequest.current += 1;
+      setAskContext(null);
+      setFocused(false);
+      setSelected(undefined);
+      setPassage(null);
+      try {
+        for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+          const storageKey = localStorage.key(index);
+          if (!storageKey?.startsWith('qrs.view.')) continue;
+          let saved;
+          try { saved = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch { continue; }
+          if (saved?.key === oldKey) localStorage.removeItem(storageKey);
+        }
+      } catch {}
+    }
+    await loadChannels();
+    await loadPage(undefined, true);
+    notify(urlChanged ? '订阅地址已更新' : '订阅设置已更新');
+  };
+
   const unfollowSource = async () => {
     const subscription = sourceDialog?.subscription;
     if (!subscription) return;
@@ -1118,7 +1160,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
           onMove={() => openSourceDialog('move', menu.channel)}
           onManage={() => { setMenu(null); setSettingsEntry({ tab:'sources', addPrompt:false }); setDialog('settings'); }} />
       )}
-      {sourceDialog?.kind === 'properties' && <SourcePropertiesDialog subscription={sourceDialog.subscription} channel={sourceDialog.channel} onClose={() => setSourceDialog(null)} />}
+      {sourceDialog?.kind === 'properties' && <SourcePropertiesDialog subscription={sourceDialog.subscription} channel={sourceDialog.channel} onClose={() => setSourceDialog(null)} onSubmit={changeSourceUrl} />}
       {sourceDialog?.kind === 'rename' && <RenameSubscriptionDialog subscription={sourceDialog.subscription} onClose={() => setSourceDialog(null)} onSubmit={renameSource} />}
       {sourceDialog?.kind === 'move' && <MoveSubscriptionDialog subscription={sourceDialog.subscription} folders={sourceFolders} onClose={() => setSourceDialog(null)} onSubmit={moveSource} />}
       {sourceDialog?.kind === 'unfollow' && <UnfollowSubscriptionDialog subscription={sourceDialog.subscription} onClose={() => setSourceDialog(null)} onConfirm={unfollowSource} />}

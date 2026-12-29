@@ -33,6 +33,7 @@ export function SourceContextMenu({ menuRef, channel, x, y, onProperties, onUnfo
 
 function Modal({ label, onClose, onSubmit, children }) {
   const ref = useRef(null);
+  const pressedBackdrop = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
     const first = ref.current?.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled])')
@@ -41,7 +42,17 @@ function Modal({ label, onClose, onSubmit, children }) {
     return () => { if (previous?.isConnected) previous.focus?.(); };
   }, []);
   const Tag = onSubmit ? 'form' : 'div';
-  return <div className="qrs-subscription-editor-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+  return <div className="qrs-subscription-editor-backdrop"
+    onMouseDown={(event) => { pressedBackdrop.current = event.target === event.currentTarget; }}
+    onClick={(event) => {
+      if (event.target !== event.currentTarget) return;
+      const fromBackdrop = pressedBackdrop.current;
+      pressedBackdrop.current = null;
+      // A drag-selection that starts inside the dialog and ends on the
+      // backdrop reports the backdrop as the click target; it must not close.
+      if (fromBackdrop === false) return;
+      onClose();
+    }}>
     <Tag ref={ref} className="qrs-subscription-editor" role="dialog" aria-modal="true" aria-label={label}
       onSubmit={onSubmit} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
       {children}
@@ -56,21 +67,55 @@ function timestamp(value) {
   return date.toLocaleString('zh-CN', { hour12: false });
 }
 
-export function SourcePropertiesDialog({ subscription, channel, onClose }) {
+export function SourcePropertiesDialog({ subscription, channel, onClose, onSubmit }) {
+  const currentUrl = subscription.url ?? '';
+  const [url, setUrl] = useState(currentUrl);
+  const [headers, setHeaders] = useState(subscription.requestHeaders ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const trimmed = url.trim();
+  const headersChanged = headers.trim() !== (subscription.requestHeaders ?? '').trim();
+  const canSubmit = !busy && trimmed !== '' && (trimmed !== currentUrl || headersChanged) && typeof onSubmit === 'function';
   const status = subscription.lastError ? `获取失败：${subscription.lastError}` : subscription.lastFetchedAt ? '正常' : '尚未抓取';
   const count = Number.isFinite(subscription.entryCount) ? subscription.entryCount : undefined;
-  return <Modal label="订阅源属性" onClose={onClose}>
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onSubmit(trimmed, headers.trim());
+    } catch (cause) {
+      setError(`修改订阅地址失败：${cause?.message ?? String(cause)}`);
+      setBusy(false);
+    }
+  };
+  return <Modal label="订阅源属性" onClose={onClose} onSubmit={submit}>
     <div><strong>订阅源属性</strong><button type="button" aria-label="关闭订阅源属性" onClick={onClose}><Icon name="x" size={16} /></button></div>
+    <label>订阅地址
+      <input autoFocus aria-label="订阅地址" inputMode="url" spellCheck={false} autoComplete="off" placeholder="https://…"
+        value={url} disabled={busy} onChange={(event) => { setUrl(event.target.value); if (error) setError(''); }} />
+    </label>
+    <p>保存后会立即从新地址重新抓取，原地址的条目列表将被替换。</p>
+    <details className="qrs-source-advanced">
+      <summary>高级：自定义请求头（可选）</summary>
+      <p>用于需要浏览器验证的源（如 WSJ 中文网）。每行一个 <code>Name: value</code>，例如 <code>Cookie: datadome=...</code>。Cookie 仅保存在本机，过期后需要更新。</p>
+      <textarea aria-label="自定义请求头" rows={3} spellCheck={false} placeholder="Cookie: datadome=..." value={headers} disabled={busy}
+        onChange={(event) => { setHeaders(event.target.value); if (error) setError(''); }} />
+    </details>
+    {error && <p role="alert" className="qrs-source-dialog-error">{error}</p>}
     <dl className="qrs-source-properties">
       <dt>名称</dt><dd>{subscription.name}</dd>
-      <dt>订阅地址</dt><dd>{subscription.url}</dd>
       <dt>分组</dt><dd>{subscription.group || '未分组'}</dd>
       <dt>添加时间</dt><dd>{timestamp(subscription.addedAt)}</dd>
       <dt>最近抓取</dt><dd>{timestamp(subscription.lastFetchedAt)}</dd>
       <dt>抓取状态</dt><dd className={subscription.lastError ? 'is-error' : undefined}>{status}</dd>
       <dt>文章数量</dt><dd>{count === undefined ? '未记录' : `${count} 篇${Number.isFinite(channel?.unread) ? `（${channel.unread} 篇未读）` : ''}`}</dd>
     </dl>
-    <div className="qrs-subscription-editor-actions"><button type="button" onClick={onClose}>关闭</button></div>
+    <div className="qrs-subscription-editor-actions">
+      <button type="button" onClick={onClose} disabled={busy}>取消</button>
+      <button type="submit" disabled={!canSubmit}>{busy ? '保存中…' : '保存更改'}</button>
+    </div>
   </Modal>;
 }
 
