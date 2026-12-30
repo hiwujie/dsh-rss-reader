@@ -223,6 +223,26 @@ await tick();
 if (container.querySelector('.qrs-sources').textContent.includes('暂时没有') || container.querySelectorAll('.qrs-source-row').length !== 4) throw new Error('source filter did not restore all feeds');
 console.log('SOURCE FILTER OK — only groups and feeds with unread articles, restorable');
 
+// ---- filter persists when switching sources -------------------------------
+const sourceRow = (label) => [...container.querySelectorAll('.qrs-source-row')].find((row) => row.textContent.includes(label));
+sourceRow('测试源').click();
+await tick(); await tick();
+const beforeUnread = apiArgs.length;
+container.querySelector('.qrs-filter-tabs [data-filter="unread"]').click();
+await tick(); await tick();
+if (container.querySelector('.qrs-filter-tabs [data-filter="unread"]').getAttribute('aria-pressed') !== 'true') throw new Error('unread filter did not activate on the source');
+if (!apiArgs.slice(beforeUnread).some((call) => call.name === 'listEntries' && call.args[0]?.channel === 'feed:abc' && call.args[0]?.filter === 'unread')) throw new Error('unread filter did not load entries for the source');
+const beforeSwitch = apiArgs.length;
+sourceRow('全部订阅').click();
+await tick(); await tick();
+if (container.querySelector('.qrs-filter-tabs [data-filter="unread"]').getAttribute('aria-pressed') !== 'true') throw new Error('switching source reset the active filter');
+if (container.querySelector('.qrs-filter-tabs [data-filter="all"]').getAttribute('aria-pressed') !== 'false') throw new Error('all filter should not be active after switching source');
+if (!apiArgs.slice(beforeSwitch).some((call) => call.name === 'listEntries' && call.args[0]?.channel === 'all' && call.args[0]?.filter === 'unread')) throw new Error('switching source did not load the new channel with the active filter');
+container.querySelector('.qrs-filter-tabs [data-filter="all"]').click();
+await tick(); await tick();
+if (container.querySelector('.qrs-filter-tabs [data-filter="all"]').getAttribute('aria-pressed') !== 'true') throw new Error('could not restore the all filter');
+console.log('FILTER PERSISTENCE OK — unread/favorites filter survives source switches');
+
 // ---- two or three column preference ---------------------------------------
 const root = container.querySelector('.qrs-root');
 if (root.dataset.columns !== '3' || container.querySelector('.qrs-layout-toggle')?.getAttribute('aria-label') !== '切换为两栏显示') throw new Error('default layout should be three columns');

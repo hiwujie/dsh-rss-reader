@@ -776,7 +776,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
       if(articleListHidden)returnToList();
       return;
     }
-    articleRequest.current++;setShowTwoColList(true);setAskContext(null);setFocused(false);setSelected(undefined);setPassage(null);setFilter('all');setQuery('');setMenu(null);setChannel(key);
+    articleRequest.current++;setShowTwoColList(true);setAskContext(null);setFocused(false);setSelected(undefined);setPassage(null);setQuery('');setMenu(null);setChannel(key);
   };
   const changeFilter=(value)=>{setFilter(value);if(columns===2)setShowTwoColList(true);};
   const changeQuery=(value)=>{setQuery(value);if(columns===2)setShowTwoColList(true);};
