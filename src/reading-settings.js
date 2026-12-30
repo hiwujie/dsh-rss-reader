@@ -17,6 +17,20 @@ export const FEED_NETWORK_DEFAULTS = {
   feedProxyUrl: '',
 };
 
+/** Background refresh settings, kept separate for the same reason. */
+export const REFRESH_SETTINGS_DEFAULTS = {
+  backgroundRefresh: true,
+  refreshIntervalMinutes: 30,
+};
+
+export const REFRESH_INTERVAL_MIN = 5;
+export const REFRESH_INTERVAL_MAX = 240;
+export const REFRESH_INTERVAL_STEP = 5;
+export const REFRESH_INTERVAL_OPTIONS = [
+  [5, '每 5 分钟'], [10, '每 10 分钟'], [15, '每 15 分钟'], [30, '每 30 分钟（默认）'],
+  [60, '每小时'], [120, '每 2 小时'], [240, '每 4 小时'],
+];
+
 export const FEED_PROXY_MODES = ['inherit', 'direct', 'custom', 'system'];
 
 /** Theme id -> [background, foreground]; `auto` follows the host theme. */
@@ -59,8 +73,14 @@ export function validateSettings(patch = {}) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('设置必须是对象');
   const result = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (['aiAssist', 'showImages'].includes(key)) {
+    if (['aiAssist', 'showImages', 'backgroundRefresh'].includes(key)) {
       if (typeof value !== 'boolean') throw new Error(`${key} 必须是布尔值`);
+    } else if (key === 'refreshIntervalMinutes') {
+      if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value)) throw new Error('后台刷新间隔必须是整数分钟');
+      if (value < REFRESH_INTERVAL_MIN || value > REFRESH_INTERVAL_MAX) throw new Error(`后台刷新间隔必须在 ${REFRESH_INTERVAL_MIN}–${REFRESH_INTERVAL_MAX} 分钟之间`);
+      if (value % REFRESH_INTERVAL_STEP !== 0) throw new Error(`后台刷新间隔必须是 ${REFRESH_INTERVAL_STEP} 分钟的倍数`);
+      result[key] = value;
+      continue;
     } else if (key === 'readingTheme') {
       if (!Object.hasOwn(THEMES, value)) throw new Error('无效阅读主题');
     } else if (key === 'readingFont') {

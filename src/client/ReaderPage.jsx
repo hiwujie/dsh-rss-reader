@@ -306,7 +306,16 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const [pickerAnchor, setPickerAnchor] = useState(null);
   const [menu, setMenu] = useState(null);
   const [sourceDialog, setSourceDialog] = useState(null);
+  const [noteSettings, setNoteSettings] = useState({ markdownFolder: '', flomo: { configured: false } });
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [lastNoteTarget, setLastNoteTarget] = useState(() => {
+    try {
+      const saved = localStorage.getItem('qrs.noteTarget.last');
+      return ['markdown-folder', 'flomo'].includes(saved) ? saved : '';
+    } catch { return ''; }
+  });
   const menuRef = useRef(null);
+  const noteSplitRef = useRef(null);
   useEffect(() => { if (dialog) { setPickerOpen(false); setMenu(null); } }, [dialog]);
   useEffect(() => {
     if (!menu) return undefined;
@@ -342,6 +351,20 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     const trigger = event.currentTarget;
     setMenu((current) => (current?.kind === kind ? null : { kind, trigger }));
   };
+  const refreshNoteSettings = async () => {
+    if (typeof api.getNoteSettings !== 'function') return;
+    try {
+      const result = await api.getNoteSettings();
+      if (result?.settings) setNoteSettings(result.settings);
+    } catch { /* The article menu still offers clipboard and configuration. */ }
+  };
+  useEffect(() => {
+    void refreshNoteSettings();
+    const reload = () => { void refreshNoteSettings(); };
+    window.addEventListener('qrs-note-settings-changed', reload);
+    return () => window.removeEventListener('qrs-note-settings-changed', reload);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
   const openPicker = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const width = Math.min(480, window.innerWidth - 24);
@@ -362,6 +385,9 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const activeChannelRef = useRef(channel);
   activeChannelRef.current = channel;
   const automaticRefresh = useRef(new Map());
+  const silentReloadRef = useRef(null);
+  const refreshBusyRef = useRef(false);
+  refreshBusyRef.current = refreshing;
   const [passage,setPassage]=useState(null);
   const selectionSerial=useRef(0);
   const proseRef=useRef();
@@ -517,8 +543,12 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   }, [channel, filter, query]);
 
   useEffect(() => {
+    // Scoped check on channel switch: throttled in memory (15 min for a feed
+    // with entries, 60 s for an empty one). The Host's own background loop and
+    // single-flight map make this a cheap conditional check shared with the
+    // background pass rather than a second full download.
     const entry = channels.find((item) => item.key === channel);
-    if (!entry || (entry.total > 0 && channel === 'all')) return;
+    if (!entry || channel === 'favorites' || (entry.total > 0 && channel === 'all')) return;
     const last = automaticRefresh.current.get(channel) ?? 0;
     if (Date.now() - last < (entry.total > 0 ? 15 * 60_000 : 60_000)) return;
     automaticRefresh.current.set(channel, Date.now());
@@ -534,7 +564,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
       if (!cancelled && activeChannelRef.current === channel) setPageError(error?.message ?? String(error));
     }).finally(() => setRefreshing(false));
     return () => { cancelled = true; };
-    // Show cached articles immediately, then refresh a scoped channel in the background.
   }, [channel, channels]);
 
   const openArticle = async (key, restoreVersion) => {
@@ -567,9 +596,31 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     });
   };
 
+  // Let the background poller refresh the visible list without resetting scroll or loading state.
+  silentReloadRef.current = async () => {
+    await loadChannels();
+    await loadPage(undefined, true);
+    await reloadOpenArticle();
+  };
+
   useEffect(()=>{
     try {const saved=JSON.parse(localStorage.getItem('qrs.view.'+channel)||'null');if(saved?.key)void openArticle(saved.key,saved.active);}catch{}
   },[]);
+
+  // Background polling: the Host refreshes subscriptions on its own timer; when
+  // the panel is visible, pick up new entries quietly without a manual refresh.
+  useEffect(() => {
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (refreshBusyRef.current) return;
+      const reload = silentReloadRef.current;
+      if (typeof reload === 'function') void reload().catch(() => {});
+    };
+    const timer = setInterval(tick, 5 * 60_000);
+    const onVisible = () => { if (typeof document !== 'undefined' && document.visibilityState === 'visible') tick(); };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
+    return () => { clearInterval(timer); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
 
   const refresh = async (target) => {
     setRefreshing(true);
@@ -588,6 +639,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     const result=await run(api.setFavorite(key, !favorite), { errorPrefix: '收藏失败' });if(!result)return;
     setPage((previous) => ({ ...previous, entries: previous.entries.map((entry) => (entry.key === key ? { ...entry, favorite: !favorite } : entry)) }));
     if (selected?.article?.key === key) setSelected((current) => ({ ...current, article: { ...current.article, favorite: !favorite } }));
+    if (channel === 'favorites' || filter === 'favorites') await loadPage(undefined, true);
     await loadChannels();
   };
 
@@ -725,6 +777,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
   const audioUrl = articleAudioUrl(activeArticle?.article);
   const videoEmbed = audioUrl ? null : articleVideoEmbed(activeArticle?.article);
   const currentChannel = channels.find((item) => item.key === channel);
+  const favoritesView = channel === 'favorites';
   const channelNames = useMemo(() => new Map(channels.map((item) => [item.key, item.name])), [channels]);
   const visibleEntries = page.entries;
   const listKeys = useMemo(() => visibleEntries.map((entry) => entry.key), [visibleEntries]);
@@ -759,6 +812,57 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
     return markdown ? markdownToHtml(markdown) : '';
   }, [activeArticle, active, versions]);
   useEffect(()=>{if(askContext&&activeArticle?.article)setAskContext(previous=>({...previous,key:activeArticle.article.key,title:activeArticle.article.titleZh||activeArticle.article.title,version:active,selection:previous.key===activeArticle.article.key&&previous.version===active?previous.selection:'',quoteId:previous.key===activeArticle.article.key&&previous.version===active?previous.quoteId:undefined}));},[activeArticle?.article?.key,active]);
+  const noteTargetAvailable = (target) => target === 'markdown-folder' ? Boolean(noteSettings.markdownFolder) : target === 'flomo' ? Boolean(noteSettings.flomo?.configured) : false;
+  const effectiveLastNoteTarget = lastNoteTarget && noteTargetAvailable(lastNoteTarget) ? lastNoteTarget : '';
+  const noteTargetLabel = effectiveLastNoteTarget === 'markdown-folder' ? 'Markdown 文件夹' : 'flomo';
+  const lastNoteActionLabel = effectiveLastNoteTarget === 'flomo' ? '发送到 flomo' : '保存到 Markdown 文件夹';
+  const rememberNoteTarget = (target) => {
+    if (!['markdown-folder', 'flomo'].includes(target)) return;
+    setLastNoteTarget(target);
+    try { localStorage.setItem('qrs.noteTarget.last', target); } catch { /* Private mode can still use the in-memory target. */ }
+  };
+  const openNoteSettings = () => {
+    setMenu(null);
+    setSettingsEntry({ tab: 'notes', addPrompt: false });
+    setDialog('settings');
+  };
+  const saveToNote = async (target) => {
+    if (!activeArticle || noteBusy) return;
+    setMenu(null);
+    setNoteBusy(true);
+    try {
+      if (target === 'clipboard') {
+        const result = await api.renderArticleNote(activeArticle.article.key, active);
+        if (!navigator.clipboard?.writeText) throw new Error('当前环境不支持写入剪贴板');
+        await navigator.clipboard.writeText(result.markdown);
+        notify('已复制 Markdown');
+      } else {
+        const result = await api.saveArticleNote({ key: activeArticle.article.key, version: active, target });
+        if (target === 'markdown-folder') {
+          notify(result.alreadyExists ? `文件已存在，未覆盖：${result.fileName}` : `已保存到 Markdown 文件夹：${result.fileName}`);
+        } else notify('已发送到 flomo');
+        rememberNoteTarget(target);
+      }
+    } catch (error) {
+      notify(`${target === 'clipboard' ? '复制 Markdown 失败' : '保存到笔记失败'}：${error?.message ?? String(error)}`, true);
+    } finally { setNoteBusy(false); }
+  };
+  const chooseNoteTarget = (target) => {
+    if (noteBusy) return;
+    if (target !== 'clipboard' && !noteTargetAvailable(target)) { openNoteSettings(); return; }
+    void saveToNote(target);
+  };
+  const openNoteMenu = (event) => {
+    if (noteBusy) return;
+    void refreshNoteSettings();
+    const trigger = event?.currentTarget ?? noteSplitRef.current;
+    setMenu((current) => current?.kind === 'article' ? null : { kind: 'article', trigger });
+  };
+  const saveToLastNote = () => {
+    if (noteBusy) return;
+    if (!effectiveLastNoteTarget) { openNoteMenu(); return; }
+    void saveToNote(effectiveLastNoteTarget);
+  };
   const articleListHidden = Boolean(selected && (askContext || focused || (columns === 2 && !showTwoColList)));
   const returnToList = () => {
     setMenu(null);
@@ -947,17 +1051,17 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
             <button type="button" className={`qrs-icon qrs-mark-all-read${markingAll ? ' is-loading' : ''}`} disabled={markingAll || !currentChannel?.unread}
               title={markingAll ? '正在全部标记为已读' : currentChannel?.unread ? `将「${currentChannel?.name ?? '当前频道'}」的 ${currentChannel.unread} 篇未读文章全部标为已读` : '这个频道没有未读文章'}
               aria-label="全部标记为已读" aria-busy={markingAll} onClick={() => void markAllRead()}><Icon name={markingAll ? 'refresh-cw' : 'check-check'} /></button>
-            <div className="qrs-filter-tabs" role="group" aria-label="文章筛选">
+            {!favoritesView && <div className="qrs-filter-tabs" role="group" aria-label="文章筛选">
               {[['all', '全部'], ['unread', '未读'], ['favorites', '收藏']].map(([value, label]) => {
                 const count = value === 'all' ? currentChannel?.articleCount : value === 'unread' ? currentChannel?.unread : currentChannel?.favoriteCount;
                 return <button key={value} type="button" data-filter={value} aria-pressed={filter === value} onClick={() => changeFilter(value)}>
                   <span>{label}</span>{Number.isFinite(count) && <span className="qrs-filter-count">{count}</span>}
                 </button>;
               })}
-            </div>
+            </div>}
             <button type="button" className="qrs-icon" title="搜索" aria-label="搜索" aria-expanded={searchOpen}
               onClick={() => { if (searchOpen) setQuery(''); setSearchOpen((open) => !open); setTimeout(() => searchInput.current?.focus(), 0); }}><Icon name="search" /></button>
-            <button type="button" className={`qrs-icon${refreshing ? ' is-loading' : ''}`} title={refreshing ? '正在刷新' : '刷新'} aria-label="刷新" aria-busy={refreshing} onClick={() => void refresh(channel)}><Icon name="refresh-cw" /></button>
+            {!favoritesView && <button type="button" className={`qrs-icon${refreshing ? ' is-loading' : ''}`} title={refreshing ? '正在刷新' : '刷新'} aria-label="刷新" aria-busy={refreshing} onClick={() => void refresh(channel)}><Icon name="refresh-cw" /></button>}
             <button type="button" className="qrs-icon qrs-layout-toggle" title={columns === 2 ? '切换为三栏显示（显示文章列表）' : '切换为两栏显示（隐藏文章列表）'}
               aria-label={columns === 2 ? '切换为三栏显示' : '切换为两栏显示'} onClick={toggleColumns}><Icon name={columns === 2 ? 'columns-3' : 'columns-2'} /></button>
             <button type="button" className="qrs-icon" title="订阅与设置" aria-label="订阅与设置" aria-haspopup="menu" aria-expanded={menu?.kind === 'library'}
@@ -972,7 +1076,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
           </div>
           <div className={`qrs-topbar-search${searchOpen ? '' : ' is-hidden'}`}>
             <Icon name="search" size={16} />
-            <input ref={searchInput} type="search" aria-label="搜索文章" placeholder="搜索当前频道的文章…" value={query}
+            <input ref={searchInput} type="search" aria-label="搜索文章" placeholder={favoritesView ? '搜索我的收藏…' : '搜索当前频道的文章…'} value={query}
               onChange={(event) => changeQuery(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setSearchOpen(false); setQuery(''); } }} />
           </div>
@@ -986,7 +1090,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
             {pageError && <div className="qrs-empty"><button type="button" onClick={() => void loadPage(undefined, true)}>重试</button></div>}
             {!pageError && loading && page.entries.length === 0 && <div className="qrs-empty">正在加载…</div>}
             {!pageError && !loading && page.entries.length === 0 && (
-              <div className="qrs-empty">{filter === 'favorites' ? '还没有收藏的文章' : filter === 'unread' ? '没有未读文章' : refreshing ? '正在获取这个频道的文章…' : '这个频道暂无文章，稍后会自动尝试更新。'}</div>
+              <div className="qrs-empty">{favoritesView || filter === 'favorites' ? '还没有收藏的文章' : filter === 'unread' ? '没有未读文章' : refreshing ? '正在获取这个频道的文章…' : '这个频道暂无文章，稍后会自动尝试更新。'}</div>
             )}
             {listRange.before > 0 && <div aria-hidden="true" style={{ height: `${listRange.before}px` }} />}
             {visibleEntries.slice(listRange.start, listRange.end).map((entry) => (
@@ -1090,8 +1194,41 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                     <button type="button" className={`qrs-icon${activeArticle.article.favorite ? ' is-active' : ''}`}
                       title={activeArticle.article.favorite ? '取消收藏' : '收藏'} aria-label="收藏" aria-pressed={Boolean(activeArticle.article.favorite)}
                       onClick={() => void toggleFavorite(activeArticle.article.key, activeArticle.article.favorite)}><Icon name="bookmark" /></button>
-                    <button type="button" className="qrs-icon" title={activeArticle.article.read ? '标记未读' : '标记已读'} aria-label="标记已读状态"
-                      aria-pressed={Boolean(activeArticle.article.read)} onClick={() => void setRead(activeArticle.article.key, !activeArticle.article.read)}>
+                    <div className="qrs-note-split" ref={noteSplitRef}>
+                      <button type="button" className={`qrs-icon qrs-note-main${noteBusy ? ' is-loading' : ''}`} disabled={noteBusy} aria-busy={noteBusy}
+                        title={noteBusy ? '正在保存…' : effectiveLastNoteTarget ? lastNoteActionLabel : '保存到笔记（选择目标）'}
+                        aria-label={noteBusy ? '正在保存到笔记' : effectiveLastNoteTarget ? lastNoteActionLabel : '保存到笔记'} onClick={saveToLastNote}>
+                        <Icon name="notebook-pen" />
+                      </button>
+                      <button type="button" className="qrs-icon qrs-note-arrow" title="选择笔记目标和其他操作" aria-label="选择笔记目标和其他操作"
+                        aria-haspopup="menu" aria-expanded={menu?.kind === 'article'} disabled={noteBusy} onClick={openNoteMenu}><Icon name="chevron-down" size={13} /></button>
+                      {menu?.kind === 'article' && (
+                        <div ref={menuRef} className="qrs-menu qrs-note-menu" role="menu" aria-label="笔记与更多操作">
+                          <div className="qrs-menu-label">保存到笔记</div>
+                          <button type="button" role="menuitem" disabled={noteBusy} onClick={() => chooseNoteTarget('markdown-folder')}>
+                            <Icon name="folder" size={15} /><span>Markdown 文件夹</span>
+                            {!noteTargetAvailable('markdown-folder') && <span className="qrs-menu-hint">需配置</span>}
+                            {effectiveLastNoteTarget === 'markdown-folder' && <Icon name="check-check" size={14} className="qrs-menu-check" />}
+                          </button>
+                          <button type="button" role="menuitem" disabled={noteBusy} onClick={() => chooseNoteTarget('flomo')}>
+                            <Icon name="message-circle" size={15} /><span>flomo</span>
+                            {!noteTargetAvailable('flomo') && <span className="qrs-menu-hint">需配置</span>}
+                            {effectiveLastNoteTarget === 'flomo' && <Icon name="check-check" size={14} className="qrs-menu-check" />}
+                          </button>
+                          <button type="button" role="menuitem" disabled={noteBusy} onClick={() => chooseNoteTarget('clipboard')}><Icon name="file-plus" size={15} />复制 Markdown</button>
+                          <button type="button" role="menuitem" disabled={noteBusy} onClick={openNoteSettings}><Icon name="notebook-pen" size={15} />笔记设置…</button>
+                          <hr />
+                          <div className="qrs-menu-label">更多操作</div>
+                          <button type="button" role="menuitem" onClick={() => { setMenu(null); setAppearanceOpen(true); }}><Icon name="type" size={15} />阅读设置</button>
+                          <button type="button" role="menuitem" onClick={() => { setMenu(null); openCompanion(passage?.quote ?? ''); }}><Icon name="wand-sparkles" size={15} />问 AI</button>
+                          {activeArticle.article.url && <button type="button" role="menuitem" onClick={() => { setMenu(null); window.open(activeArticle.article.url, '_blank', 'noopener,noreferrer'); }}><Icon name="globe" size={15} />打开原文</button>}
+                          <button type="button" role="menuitem" onClick={() => { setMenu(null); try { printArticle({ title: activeArticle.article.title, url: activeArticle.article.url, version: VERSION_LABELS[active], html: bodyHtml }); } catch (error) { notify(`打印失败：${error?.message ?? String(error)}`, true); } }}><Icon name="file-check" size={15} />打印 / 存为 PDF</button>
+                          <button type="button" role="menuitem" onClick={() => { setMenu(null); void openArticle(activeArticle.article.key); }}><Icon name="refresh-cw" size={15} />重新加载文章</button>
+                          <button type="button" role="menuitem" onClick={() => { setMenu(null); setSettingsEntry({ tab:'reading', addPrompt:false }); setDialog('settings'); }}><Icon name="settings" size={15} />插件设置</button>
+                        </div>
+                      )}
+                    </div>
+                    <button type="button" className="qrs-icon" title={activeArticle.article.read ? '标记未读' : '标记已读'} aria-label="标记已读状态"                      aria-pressed={Boolean(activeArticle.article.read)} onClick={() => void setRead(activeArticle.article.key, !activeArticle.article.read)}>
                       <Icon name={activeArticle.article.read ? 'circle-check' : 'circle'} />
                     </button>
                     <button type="button" className="qrs-icon" title="AI 伴读" aria-label="AI 伴读" onClick={()=>openCompanion(passage?.quote??'')}><Icon name="wand-sparkles"/></button>
@@ -1099,19 +1236,6 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
                   <div className="qrs-actions qrs-actions-secondary">
                     {activeArticle.article.url && <button type="button" className="qrs-icon" title="打开原文" aria-label="打开原文"
                       onClick={() => window.open(activeArticle.article.url, '_blank', 'noopener,noreferrer')}><Icon name="globe" /></button>}
-                    <button type="button" className="qrs-icon" title="更多操作" aria-label="更多操作" aria-haspopup="menu" aria-expanded={menu?.kind === 'article'}
-                      onClick={(event) => toggleMenu('article', event)}><Icon name="ellipsis" /></button>
-                    {menu?.kind === 'article' && (
-                      <div ref={menuRef} className="qrs-menu" role="menu">
-                        <button type="button" onClick={() => { setMenu(null); setAppearanceOpen(true); }}><Icon name="type" size={15} />阅读设置</button>
-                        <button type="button" onClick={() => { setMenu(null); openCompanion(passage?.quote ?? ''); }}><Icon name="wand-sparkles" size={15} />问 AI</button>
-                        <hr />
-                        {activeArticle.article.url && <button type="button" onClick={() => { setMenu(null); window.open(activeArticle.article.url, '_blank', 'noopener,noreferrer'); }}><Icon name="globe" size={15} />打开原文</button>}
-                        <button type="button" onClick={() => { setMenu(null); try { printArticle({ title: activeArticle.article.title, url: activeArticle.article.url, version: VERSION_LABELS[active], html: bodyHtml }); } catch (error) { notify(`打印失败：${error?.message ?? String(error)}`, true); } }}><Icon name="file-check" size={15} />打印 / 存为 PDF</button>
-                        <button type="button" onClick={() => { setMenu(null); void openArticle(activeArticle.article.key); }}><Icon name="refresh-cw" size={15} />重新加载文章</button>
-                        <button type="button" onClick={() => { setMenu(null); setSettingsEntry({ tab:'reading', addPrompt:false }); setDialog('settings'); }}><Icon name="settings" size={15} />插件设置</button>
-                      </div>
-                    )}
                     {appearanceOpen && <ReadingAppearance settings={reading} onChange={applyReading} onClose={() => setAppearanceOpen(false)} />}
                   </div>
                 </div>
@@ -1166,7 +1290,7 @@ export function ReaderPage({ api, SessionProvider, renderSlot }) {
       {sourceDialog?.kind === 'unfollow' && <UnfollowSubscriptionDialog subscription={sourceDialog.subscription} onClose={() => setSourceDialog(null)} onConfirm={unfollowSource} />}
       {dialog === 'discover' && <Discover api={api} onClose={() => setDialog(undefined)} onAdded={loadChannels} onRead={(key) => {setDialog(undefined);selectChannel(key);}} />}
       {dialog === 'add' && <AddFeedDialog api={api} onClose={() => setDialog(undefined)} onDone={async () => { await loadChannels(); await loadPage(undefined, true); }} notify={notify} />}
-      {dialog === 'settings' && <SettingsPage api={api} initialTab={settingsEntry.tab} startAddingPrompt={settingsEntry.addPrompt} onClose={() => { setDialog(undefined); setSettingsEntry({ tab:'reading', addPrompt:false }); void loadChannels(); }} notify={notify} />}
+      {dialog === 'settings' && <SettingsPage api={api} initialTab={settingsEntry.tab} startAddingPrompt={settingsEntry.addPrompt} onClose={() => { setDialog(undefined); setSettingsEntry({ tab:'reading', addPrompt:false }); void loadChannels(); void refreshNoteSettings(); }} notify={notify} />}
       {toast && <div role="status" aria-live="polite" className={`qrs-toast${toast.isError ? ' is-error' : ''}`}>{toast.message}</div>}
     </div>
   );

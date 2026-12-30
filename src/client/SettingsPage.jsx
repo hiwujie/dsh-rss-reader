@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Rss, Info, Download, Upload, Sparkles } from 'lucide-react';
+import { BookOpen, Rss, Info, Download, Upload, Sparkles, NotebookPen } from 'lucide-react';
 import packageInfo from '../../package.json';
 import { Icon } from './icons.jsx';
 import { ReadingControls } from './ReadingAppearance.jsx';
 import { OpmlImport } from './OpmlImport.jsx';
 import { SubscriptionManager } from './SubscriptionManager.jsx';
 import { PromptManager } from './PromptManager.jsx';
-import { FEED_PROXY_MODES } from '../reading-settings.js';
+import { FEED_PROXY_MODES, REFRESH_INTERVAL_OPTIONS } from '../reading-settings.js';
 
-const TABS = [['reading', '阅读体验', BookOpen], ['sources', '订阅管理', Rss], ['prompts', '快捷提示词', Sparkles], ['about', '关于', Info]];
+const TABS = [['reading', '阅读体验', BookOpen], ['sources', '订阅管理', Rss], ['notes', '笔记', NotebookPen], ['prompts', '快捷提示词', Sparkles], ['about', '关于', Info]];
+const EMPTY_NOTE_SETTINGS = { markdownFolder: '', flomo: { configured: false } };
 
 export function SettingsPage({ api, onClose, notify, initialTab = 'reading', startAddingPrompt = false }) {
   const [tab, setTab] = useState(initialTab);
@@ -17,10 +18,19 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [noteSettings, setNoteSettings] = useState(EMPTY_NOTE_SETTINGS);
+  const [noteDraft, setNoteDraft] = useState({ markdownFolder: '', flomoUrl: '' });
+  const [noteSaving, setNoteSaving] = useState(false);
+  const [checkingFolder, setCheckingFolder] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([api.getSettings(), api.listSubscriptions()]).then(([preferences, feeds]) => {
-      if (!cancelled) { setSettings(preferences.settings); setSubscriptions(feeds.subscriptions); }
+    const noteRequest = typeof api.getNoteSettings === 'function' ? api.getNoteSettings().catch(() => ({ settings: EMPTY_NOTE_SETTINGS })) : Promise.resolve({ settings: EMPTY_NOTE_SETTINGS });
+    void Promise.all([api.getSettings(), api.listSubscriptions(), noteRequest]).then(([preferences, feeds, notes]) => {
+      if (cancelled) return;
+      setSettings(preferences.settings);
+      setSubscriptions(feeds.subscriptions);
+      setNoteSettings(notes.settings ?? EMPTY_NOTE_SETTINGS);
+      setNoteDraft({ markdownFolder: notes.settings?.markdownFolder ?? '', flomoUrl: '' });
     }).catch(error => { if (!cancelled) setMessage(`读取设置失败：${error?.message ?? String(error)}`); });
     return () => { cancelled = true; };
   }, [api]);
@@ -43,6 +53,45 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
       setMessage('设置已保存');
     } catch (error) { setMessage(`保存失败：${error?.message ?? String(error)}`); }
     finally { setSaving(false); }
+  };
+  const applyNoteSettings = (next) => {
+    setNoteSettings(next);
+    setNoteDraft({ markdownFolder: next.markdownFolder ?? '', flomoUrl: '' });
+    window.dispatchEvent(new window.Event('qrs-note-settings-changed'));
+  };
+  const saveNotes = async () => {
+    const patch = {};
+    const folder = noteDraft.markdownFolder.trim();
+    if (folder !== (noteSettings.markdownFolder ?? '')) patch.markdownFolder = folder;
+    const flomo = noteDraft.flomoUrl.trim();
+    if (flomo !== '') patch.flomoUrl = flomo;
+    if (Object.keys(patch).length === 0) { setMessage('笔记设置没有变化'); return; }
+    setNoteSaving(true);
+    try {
+      const result = await api.updateNoteSettings(patch);
+      applyNoteSettings(result.settings);
+      setMessage('笔记设置已保存');
+    } catch (error) { setMessage(`保存笔记设置失败：${error?.message ?? String(error)}`); }
+    finally { setNoteSaving(false); }
+  };
+  const clearNoteSetting = async (patch, text) => {
+    setNoteSaving(true);
+    try {
+      const result = await api.updateNoteSettings(patch);
+      applyNoteSettings(result.settings);
+      setMessage(text);
+    } catch (error) { setMessage(`清除笔记设置失败：${error?.message ?? String(error)}`); }
+    finally { setNoteSaving(false); }
+  };
+  const checkNoteFolder = async () => {
+    const folder = noteDraft.markdownFolder.trim();
+    if (folder === '') { setMessage('请先填写 Markdown 笔记目录'); return; }
+    setCheckingFolder(true);
+    try {
+      const result = await api.checkNoteFolder(folder);
+      setMessage(result.ok ? `目录可用：${result.path}` : `目录不可用：${result.message}`);
+    } catch (error) { setMessage(`检查目录失败：${error?.message ?? String(error)}`); }
+    finally { setCheckingFolder(false); }
   };
   const exportOpml = async () => {
     try {
@@ -120,6 +169,59 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
                 </p>
               </div>
             </div>}
+            {settings && <div className="qrs-settings-card qrs-refresh-card">
+              <div className="qrs-settings-card-head qrs-settings-toggle-row">
+                <div><h3>后台自动刷新</h3><p>DSH 运行期间由 Host 定时检查订阅源并拉取新文章；关闭后只在手动刷新或打开阅读器时更新。</p></div>
+                <label className="qrs-switch"><input type="checkbox" aria-label="后台自动刷新" checked={settings.backgroundRefresh !== false} onChange={event => change({ backgroundRefresh: event.target.checked })} /><span aria-hidden="true" /></label>
+              </div>
+              <div className="qrs-feed-proxy-fields qrs-refresh-fields">
+                <label htmlFor="qrs-refresh-interval">检查间隔</label>
+                <select id="qrs-refresh-interval" aria-label="后台刷新间隔" disabled={settings.backgroundRefresh === false} value={settings.refreshIntervalMinutes ?? 30}
+                  onChange={(event) => change({ refreshIntervalMinutes: Number(event.target.value) })}>
+                  {REFRESH_INTERVAL_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <p className="qrs-settings-hint qrs-feed-proxy-hint">
+                  每个订阅源按此间隔到期后才会被拉取；失败的源会自动退避（间隔逐次翻倍，最多 8 倍），支持 ETag / Last-Modified 的源命中 304 时不重新解析。
+                  {settings.backgroundRefresh === false ? ' 后台自动刷新已关闭。' : ''}
+                </p>
+              </div>
+            </div>}
+          </section>}
+          {settings && tab === 'notes' && <section aria-label="笔记设置">
+            <div className="qrs-settings-intro"><h2>保存到笔记</h2><p>在文章页主动点一次，保存到本机 Markdown 目录或 flomo；收藏不会自动发送。</p></div>
+            <div className="qrs-settings-card qrs-note-card">
+              <div className="qrs-note-head">
+                <div className="qrs-settings-card-head"><h3>Markdown 笔记（Obsidian 等）</h3><p>把完整文章写成 Markdown 文件，可直接保存进 Obsidian 库。</p></div>
+                <span className={`qrs-note-state${noteSettings.markdownFolder ? ' is-set' : ''}`}>{noteSettings.markdownFolder ? '已配置' : '未配置'}</span>
+              </div>
+              <div className="qrs-note-field">
+                <label htmlFor="qrs-note-folder">库内目录（DSH 主机绝对路径）</label>
+                <div className="qrs-note-row">
+                  <input id="qrs-note-folder" type="text" aria-label="Markdown 笔记目录" placeholder="D:\Notes\我的库\RSS" value={noteDraft.markdownFolder} spellCheck="false"
+                    onChange={(event) => setNoteDraft(previous => ({ ...previous, markdownFolder: event.target.value }))} />
+                  <button type="button" disabled={checkingFolder || noteSaving} onClick={() => void checkNoteFolder()}>{checkingFolder ? '检查中…' : '检查目录'}</button>
+                  {noteSettings.markdownFolder && <button type="button" className="qrs-note-clear" disabled={noteSaving} onClick={() => void clearNoteSetting({ markdownFolder: '' }, '已清除 Markdown 笔记目录')}>清除</button>}
+                </div>
+              </div>
+              <p className="qrs-settings-hint">目录必须已经存在，不会自动创建。首版不会弹出文件夹选择器，请填写 Obsidian 库内的绝对路径；DSH 主机需要能访问它。</p>
+            </div>
+            <div className="qrs-settings-card qrs-note-card">
+              <div className="qrs-note-head">
+                <div className="qrs-settings-card-head"><h3>flomo</h3><p>向 flomo 发送标题、来源、原文链接和当前阅读版本的短摘录。</p></div>
+                <span className={`qrs-note-state${noteSettings.flomo?.configured ? ' is-set' : ''}`}>{noteSettings.flomo?.configured ? '已配置' : '未配置'}</span>
+              </div>
+              <div className="qrs-note-field">
+                <label htmlFor="qrs-note-flomo">Incoming Webhook 写入地址</label>
+                <div className="qrs-note-row">
+                  <input id="qrs-note-flomo" type="password" aria-label="flomo 写入地址" autoComplete="off" spellCheck="false"
+                    placeholder={noteSettings.flomo?.configured ? '已配置；粘贴新地址可替换' : 'https://flomoapp.com/iwh/…'} value={noteDraft.flomoUrl}
+                    onChange={(event) => setNoteDraft(previous => ({ ...previous, flomoUrl: event.target.value }))} />
+                  {noteSettings.flomo?.configured && <button type="button" className="qrs-note-clear" disabled={noteSaving} onClick={() => void clearNoteSetting({ flomoUrl: null }, '已清除 flomo 配置')}>清除配置</button>}
+                </div>
+              </div>
+              <p className="qrs-settings-hint">写入地址是凭据，保存后不再显示。仅 Pro / Max 会员可用，单条最多 64,000 字节、每日最多 100 条；发送时内容会交给 flomo。 <a href="https://help.flomoapp.com/advance/api.html" target="_blank" rel="noopener noreferrer">如何获取写入地址</a></p>
+            </div>
+            <p className="qrs-settings-hint">“复制 Markdown”始终可用，不需要配置，适合粘贴到其他笔记应用。所有目标只在文章页手动触发，保存不会调用 AI 生成版本。</p>
           </section>}
           {tab === 'prompts' && <section aria-label="快捷提示词设置"><div className="qrs-settings-intro"><h2>快捷提示词</h2><p>把常用的阅读提问放在手边。</p></div><div className="qrs-settings-card"><PromptManager notify={setMessage} startAdding={startAddingPrompt} /></div></section>}
           {tab === 'about' && <section aria-label="关于 DSH RSS Reader">
@@ -129,7 +231,7 @@ export function SettingsPage({ api, onClose, notify, initialTab = 'reading', sta
           </section>}
         </main>
       </div>
-      <footer className="qrs-settings-footer"><span role="status">{message}</span>{tab === 'reading' || tab === 'sources' ? <button type="button" disabled={!settings || saving} onClick={() => void save()}>{saving ? '保存中…' : '保存设置'}</button> : null}</footer>
+      <footer className="qrs-settings-footer"><span role="status">{message}</span>{tab === 'notes' ? <button type="button" disabled={noteSaving || !settings} onClick={() => void saveNotes()}>{noteSaving ? '保存中…' : '保存设置'}</button> : (tab === 'reading' || tab === 'sources') ? <button type="button" disabled={!settings || saving} onClick={() => void save()}>{saving ? '保存中…' : '保存设置'}</button> : null}</footer>
     </section>
   </div>;
 }

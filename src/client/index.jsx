@@ -54,6 +54,11 @@ const TYPERT_REMOTE = {
     method('setFavorite'),
     method('getSettings', false),
     method('saveSettings'),
+    method('getNoteSettings', false),
+    method('updateNoteSettings'),
+    method('checkNoteFolder'),
+    method('renderArticleNote'),
+    method('saveArticleNote'),
     ...['prepareChat','setReadingContext'].map(name => method(name)),
   ],
 };
@@ -78,7 +83,7 @@ export async function apply(ctx) {
 }
 
 const SHARED_READS = new Set([
-  'listChannels', 'listEntries', 'getArticle', 'listSubscriptions', 'getSettings',
+  'listChannels', 'listEntries', 'getArticle', 'listSubscriptions', 'getSettings', 'getNoteSettings',
 ]);
 
 function registerReader(ctx) {
@@ -119,6 +124,11 @@ function registerReader(ctx) {
       setFavorite: (key, favorite) => call('setFavorite', { key, favorite }),
       getSettings: () => call('getSettings'),
       saveSettings: (patch) => call('saveSettings', { patch }),
+      getNoteSettings: () => call('getNoteSettings'),
+      updateNoteSettings: (patch) => call('updateNoteSettings', { patch }),
+      checkNoteFolder: (folderPath) => call('checkNoteFolder', { path: folderPath }),
+      renderArticleNote: (key, version) => call('renderArticleNote', { key, version }),
+      saveArticleNote: (params) => call('saveArticleNote', params),
     }, SHARED_READS),
   };
 

@@ -17,5 +17,6 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: node scripts/verify-package.mjs
+      - run: node scripts/check-dsh-compat.mjs
       - name: Confirm bundled files are current
         run: git diff --exit-code -- lib/

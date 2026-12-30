@@ -6,9 +6,15 @@
  */
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol';
 import { RssStore } from './store.js';
-import { FEED_NETWORK_DEFAULTS, READING_DEFAULTS, validateSettings } from '../reading-settings.js';
+import { FEED_NETWORK_DEFAULTS, READING_DEFAULTS, REFRESH_SETTINGS_DEFAULTS, validateSettings } from '../reading-settings.js';
+import { REFRESH_STARTUP_DELAY_MS, REFRESH_TICK_MS, dueSubscriptions } from './refresh-schedule.js';
 import { buildOpml, discoverFeedUrl, ensureEntryTitle, hashKey, isHtmlDocument, parseFeed, parseOpml } from './feeds.js';
 import { htmlToText } from './sanitize.js';
+import { htmlToMarkdown, markdownToHtml } from './markdown.js';
+import { stat, writeFile } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
+import { currentNoteSettings, normalizeFlomoUrl, publicNoteSettings, validateNoteSettingsPatch } from './note-settings.js';
+import { articleNoteFilename, buildClipboardNote, buildFlomoContent, buildNoteFile } from './note-export.js';
 import { chooseReadingContextVersion } from './reading-context-version.js';
 import { readingMaterial, readingScopeInstruction } from '../reading-scope.js';
 import { VideoPlayerServer } from './video-player.js';
@@ -38,11 +44,58 @@ export class RssService extends TypertRemoteService {
       ctx.tools.register(tool);
     }
     ctx.logger.info('dsh-rss-reader: service started');
+    this.installBackgroundRefresh(ctx);
     ctx.effect(() => () => {
       void this.videoPlayer.dispose();
       void this.closeFeedDispatchers();
       void this.store.dispose().catch(error => ctx.logger.warn(String(error)));
     }, 'dsh-rss-reader: flush store on dispose');
+  }
+
+  /**
+   * Host-side background refresh built on the DSH timer service: an initial
+   * pass shortly after startup, then one policy check per minute. Each check
+   * fetches only the subscriptions whose interval has elapsed (with
+   * exponential backoff after failures); manual refreshes share the same
+   * single-flight map, so a source is never fetched twice concurrently.
+   */
+  installBackgroundRefresh(ctx) {
+    let timer = null;
+    try {
+      if (typeof ctx.interval === 'function' && typeof ctx.timeout === 'function') timer = ctx;
+    } catch {
+      timer = null;
+    }
+    if (!timer) return;
+    const tick = () => {
+      void this.runBackgroundRefresh().catch((error) => ctx.logger?.warn?.('dsh-rss-reader: background refresh failed: %s', String(error)));
+    };
+    ctx.effect(() => {
+      const disposers = [];
+      try { disposers.push(timer.timeout(tick, REFRESH_STARTUP_DELAY_MS)); } catch (error) { ctx.logger?.warn?.('dsh-rss-reader: could not arm startup refresh: %s', String(error)); }
+      try { disposers.push(timer.interval(tick, REFRESH_TICK_MS)); } catch (error) { ctx.logger?.warn?.('dsh-rss-reader: could not arm background refresh: %s', String(error)); }
+      return () => { for (const dispose of disposers) { try { dispose?.(); } catch {} } };
+    }, 'dsh-rss-reader: background refresh');
+  }
+
+  /** One background pass: refresh only the subscriptions that are due right now. */
+  async runBackgroundRefresh(now = Date.now()) {
+    await this.ready;
+    const settings = { ...REFRESH_SETTINGS_DEFAULTS, ...(this.store.data.settings ?? {}) };
+    if (settings.backgroundRefresh === false) return { feeds: 0, entries: 0, skipped: true };
+    if (this.backgroundRunning) return { feeds: 0, entries: 0, skipped: true };
+    const due = dueSubscriptions(this.store.data.subscriptions, settings, now);
+    if (due.length === 0) return { feeds: 0, entries: 0 };
+    this.backgroundRunning = true;
+    try {
+      let entries = 0;
+      await this.forEachWithPool(due, REFRESH_WORKERS, async (sub) => {
+        entries += await this.refreshSubscription(sub);
+      });
+      return { feeds: due.length, entries };
+    } finally {
+      this.backgroundRunning = false;
+    }
   }
 
   // ------------------------------------------------------------------
@@ -66,6 +119,16 @@ export class RssService extends TypertRemoteService {
       kind: 'aggregate',
       name: '全部订阅',
       ...counts(allEntries),
+      total: 0,
+    });
+    const favoriteEntries = this.entriesOf('favorites');
+    channels.push({
+      key: 'favorites',
+      kind: 'smart',
+      name: '我的收藏',
+      articleCount: favoriteEntries.length,
+      unread: countUnread(favoriteEntries),
+      favoriteCount: favoriteEntries.length,
       total: 0,
     });
     const groups = new Map();
@@ -103,6 +166,24 @@ export class RssService extends TypertRemoteService {
   /** Merge the entries behind one channel key (no filtering). */
   entriesOf(channel) {
     const data = this.store.data;
+    if (channel === 'favorites') {
+      const live = new Map();
+      for (const sub of data.subscriptions) {
+        for (const entry of sub.entries ?? []) {
+          live.set(entry.key, { ...entry, channelName: sub.name, channelKey: `feed:${sub.id}` });
+        }
+      }
+      const out = [];
+      for (const key of Object.keys(data.favorites ?? {})) {
+        const entry = live.get(key);
+        const cached = data.articles?.[key];
+        if (!entry && !cached) continue;
+        const merged = entry && cached ? { ...cached, ...entry } : (entry ?? cached);
+        if (!cached && entry) this.store.rememberFavorite?.(merged);
+        out.push(merged);
+      }
+      return out;
+    }
     if (channel === undefined || channel === 'all' || channel === 'feeds:all') {
       return data.subscriptions.flatMap((sub) => (sub.entries ?? []).map((entry) => ({ ...entry, channelName: sub.name })));
     }
@@ -124,14 +205,20 @@ export class RssService extends TypertRemoteService {
     await this.ready;
     const size = Math.min(Math.max(limit ?? 30, 1), 100);
     const data = this.store.data;
+    const favoriteView = channel === 'favorites';
     let entries = this.entriesOf(channel);
-    entries.sort(sortByDate);
+    if (favoriteView) entries.sort((left, right) => favoriteSavedAt(data, right.key) - favoriteSavedAt(data, left.key));
+    else entries.sort(sortByDate);
     if (search && search.trim() !== '') {
       const needle = search.trim().toLowerCase();
       entries = entries.filter((entry) => entry.title.toLowerCase().includes(needle) || entry.titleZh?.toLowerCase().includes(needle));
     }
-    if (filter === 'unread') entries = entries.filter((entry) => !data.read[entry.key]);
-    if (filter === 'favorite' || filter === 'favorites') entries = entries.filter((entry) => data.favorites[entry.key] !== undefined);
+    // "My favorites" is already a favorite collection: its own filter tabs are
+    // hidden, so ignore a filter carried over from another channel.
+    if (!favoriteView) {
+      if (filter === 'unread') entries = entries.filter((entry) => !data.read[entry.key]);
+      if (filter === 'favorite' || filter === 'favorites') entries = entries.filter((entry) => data.favorites[entry.key] !== undefined);
+    }
     const offset = typeof cursor === 'string' && cursor.startsWith('off:') ? Number(cursor.slice(4)) || 0 : 0;
     const page = entries.slice(offset, offset + size);
     const hasMore = offset + size < entries.length;
@@ -345,28 +432,63 @@ export class RssService extends TypertRemoteService {
     return subs;
   }
 
-  async refreshSubscription(sub) {
+  /** Single-flight per subscription: manual and background refreshes share one request. */
+  refreshSubscription(sub) {
+    const inflight = (this.refreshInflight ??= new Map());
+    const key = sub.id ?? sub.url;
+    const existing = inflight.get(key);
+    if (existing) return existing;
+    const run = this.performRefreshSubscription(sub).finally(() => {
+      if (inflight.get(key) === run) inflight.delete(key);
+    });
+    inflight.set(key, run);
+    return run;
+  }
+
+  async performRefreshSubscription(sub) {
     const url = sub.url;
+    const requestHeaders = sub.requestHeaders;
+    const validators = sub.validators && typeof sub.validators === 'object' ? sub.validators : undefined;
+    const attemptedAt = Date.now();
     try {
-      const xml = await this.fetchFeed(url, sub.requestHeaders);
-      // A URL edit may have committed while this request was in flight; the
-      // old feed must not be merged back into the replacement entries.
-      if (sub.url !== url) return 0;
-      const parsed = parseFeed(xml, sub.url);
+      const document = await this.fetchFeedDocument(url, requestHeaders, validators);
+      // A URL or header edit may have committed while this request was in flight;
+      // the old feed must not be merged back into the replacement entries.
+      if (sub.url !== url || (sub.requestHeaders ?? '') !== (requestHeaders ?? '')) return 0;
+      sub.lastAttemptAt = attemptedAt;
+      if (document.notModified) {
+        // 304 Not Modified: the cached entries are still current. Count it as a
+        // successful check so the next background pass waits a full interval.
+        sub.lastFetchedAt = Date.now();
+        sub.lastError = undefined;
+        sub.status = 'ok';
+        sub.failures = 0;
+        this.store.touch();
+        return 0;
+      }
+      const parsed = parseFeed(document.text, sub.url);
       sub.name = sub.name || parsed.title;
       if (parsed.iconUrl) sub.iconUrl = parsed.iconUrl;
       if (parsed.siteUrl) sub.siteUrl = parsed.siteUrl;
+      const nextValidators = {};
+      if (document.etag) nextValidators.etag = document.etag;
+      if (document.lastModified) nextValidators.lastModified = document.lastModified;
+      if (Object.keys(nextValidators).length) sub.validators = nextValidators;
+      else delete sub.validators;
       sub.lastFetchedAt = Date.now();
       sub.lastError = undefined;
       sub.status = 'ok';
+      sub.failures = 0;
       const fresh = parsed.entries.map((entry) => ({ ...entry, channelName: sub.name }));
       sub.entries = mergeEntries(sub.entries ?? [], fresh).map(ensureEntryTitle);
       for (const entry of sub.entries) await this.store.refreshCachedArticle?.(entry);
       this.store.touch();
       return fresh.length;
     } catch (error) {
+      sub.lastAttemptAt = attemptedAt;
       sub.lastError = String(error.message ?? error);
       sub.status = 'error';
+      sub.failures = (Number(sub.failures) || 0) + 1;
       this.store.touch();
       return 0;
     }
@@ -422,7 +544,10 @@ export class RssService extends TypertRemoteService {
       throw error;
     }
     try {
-      return { feedUrl, parsed: parseFeed(document.text, feedUrl) };
+      const validators = {};
+      if (document.etag) validators.etag = document.etag;
+      if (document.lastModified) validators.lastModified = document.lastModified;
+      return { feedUrl, parsed: parseFeed(document.text, feedUrl), ...(Object.keys(validators).length ? { validators } : {}) };
     } catch (error) {
       throw new InvalidSubscriptionError(`无法识别为 RSS/Atom 订阅源：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -438,6 +563,8 @@ export class RssService extends TypertRemoteService {
         group: sub.group,
         addedAt: sub.addedAt,
         lastFetchedAt: sub.lastFetchedAt,
+        ...(typeof sub.lastAttemptAt === 'number' ? { lastAttemptAt: sub.lastAttemptAt } : {}),
+        ...(sub.failures ? { failures: sub.failures } : {}),
         lastError: sub.lastError,
         entryCount: (sub.entries ?? []).length,
         ...(sub.requestHeaders ? { requestHeaders: sub.requestHeaders } : {}),
@@ -466,12 +593,15 @@ export class RssService extends TypertRemoteService {
     let siteUrl;
     let feedUrl = trimmed;
     let parsed;
+    let validators;
+    let addedAt = Date.now();
     try {
       const resolved = await this.resolveFeedSource(trimmed, normalizedHeaders);
       feedUrl = resolved.feedUrl;
       const duplicate = this.store.findSubscriptionByUrl(feedUrl);
       if (duplicate) throw new InvalidSubscriptionError(`该订阅已存在: ${duplicate.name}`);
       parsed = resolved.parsed;
+      validators = resolved.validators;
     } catch (error) {
       feedUrl = error?.feedUrl ?? feedUrl;
       if (error instanceof InvalidSubscriptionError) throw error;
@@ -491,10 +621,13 @@ export class RssService extends TypertRemoteService {
       url: feedUrl,
       name: displayName || feedTitle || feedUrl,
       group: (group ?? '').trim() || undefined,
-      addedAt: Date.now(),
-      lastFetchedAt: feedTitle ? Date.now() : undefined,
+      addedAt,
+      lastFetchedAt: feedTitle ? addedAt : undefined,
+      lastAttemptAt: addedAt,
       status,
       lastError,
+      ...(status === 'error' ? { failures: 1 } : {}),
+      ...(validators ? { validators } : {}),
       ...(iconUrl ? { iconUrl } : {}),
       ...(siteUrl ? { siteUrl } : {}),
       ...(normalizedHeaders ? { requestHeaders: normalizedHeaders } : {}),
@@ -565,10 +698,16 @@ export class RssService extends TypertRemoteService {
       sub.status = 'ok';
       delete sub.lastError;
       sub.lastFetchedAt = Date.now();
+      sub.lastAttemptAt = Date.now();
+      sub.failures = 0;
+      if (replacement.validators && Object.keys(replacement.validators).length) sub.validators = replacement.validators;
+      else delete sub.validators;
       sub.entries = fresh;
     } else if (requestHeaders !== undefined) {
       if (normalizedHeaders) sub.requestHeaders = normalizedHeaders;
       else delete sub.requestHeaders;
+      // Headers can change what the server returns; drop stale validators.
+      if (headersChanged) delete sub.validators;
     }
 
     this.store.touch();
@@ -647,20 +786,24 @@ export class RssService extends TypertRemoteService {
   async setFavorite(request) {
     const { key, favorite } = request ?? {};
     await this.ready;
-    this.store.setFavorite(key, favorite !== false);
+    let article;
+    if (favorite !== false) {
+      article = this.entriesOf('all').find((entry) => entry.key === key) ?? await this.store.getArticle(key);
+    }
+    this.store.setFavorite(key, favorite !== false, article);
     return { ok: true };
   }
 
   async getSettings() {
     await this.ready;
-    return { settings: { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...this.store.data.settings } };
+    return { settings: { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...REFRESH_SETTINGS_DEFAULTS, ...this.store.data.settings } };
   }
 
   async saveSettings(request) {
     const { patch } = request ?? {};
     await this.ready;
     const validated = validateSettings(patch);
-    const next = { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...this.store.data.settings, ...validated };
+    const next = { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...REFRESH_SETTINGS_DEFAULTS, ...this.store.data.settings, ...validated };
     if (next.feedProxyMode === 'custom' && !next.feedProxyUrl) throw new Error('自定义订阅代理需要填写代理地址');
     if (next.feedProxyMode === 'system') await resolveFeedRoute({ feedProxyMode: 'system' }, { fresh: true });
     const proxyChanged = ('feedProxyMode' in validated && validated.feedProxyMode !== this.store.data.settings.feedProxyMode)
@@ -669,7 +812,125 @@ export class RssService extends TypertRemoteService {
     this.store.touch();
     if (proxyChanged) await this.closeFeedDispatchers();
     await this.store.flush();
-    return { settings: { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...this.store.data.settings } };
+    return { settings: { ...READING_DEFAULTS, ...FEED_NETWORK_DEFAULTS, ...REFRESH_SETTINGS_DEFAULTS, ...this.store.data.settings } };
+  }
+
+  // ------------------------------------------------------------------
+  // Notes: configured targets and explicit per-article delivery
+  // ------------------------------------------------------------------
+
+  async getNoteSettings() {
+    await this.ready;
+    return { settings: publicNoteSettings(currentNoteSettings(this.store.data)) };
+  }
+
+  async updateNoteSettings(request) {
+    await this.ready;
+    const patch = validateNoteSettingsPatch(request?.patch ?? {});
+    const next = currentNoteSettings(this.store.data);
+    if (Object.hasOwn(patch, 'markdownFolder')) {
+      next.markdownFolder = patch.markdownFolder ? await requireMarkdownDirectory(patch.markdownFolder) : '';
+    }
+    if (Object.hasOwn(patch, 'flomoUrl')) next.flomoUrl = patch.flomoUrl;
+    this.store.data.noteSettings = next;
+    this.store.touch();
+    await this.store.flush();
+    return { settings: publicNoteSettings(next) };
+  }
+
+  /** Read-only directory check for the settings form; never creates or writes files. */
+  async checkNoteFolder(request) {
+    await this.ready;
+    try {
+      const folder = String(request?.path ?? '').trim();
+      if (folder === '') throw new Error('请填写 Markdown 笔记目录');
+      if (!isAbsolute(folder)) throw new Error('请填写 DSH 主机上的绝对目录路径');
+      return { ok: true, path: await requireMarkdownDirectory(folder) };
+    } catch (error) {
+      return { ok: false, message: String(error?.message ?? error) };
+    }
+  }
+
+  /** Resolve the chosen reading version into Markdown without generating anything. */
+  async noteArticlePayload(request) {
+    const { key } = request ?? {};
+    const wanted = request?.version ?? 'original';
+    if (typeof key !== 'string' || key === '') throw new Error('缺少文章标识');
+    if (!['original', 'translation', 'rewrite'].includes(wanted)) throw new Error('无效的阅读版本');
+    const article = await this.ensureArticle(key);
+    if (!article) throw new Error(`dsh-rss-reader: unknown article ${key}`);
+    if (wanted === 'original') {
+      const title = article.titleZh ?? article.title ?? '';
+      let markdown = article.html ? htmlToMarkdown(article.html, article.url) : '';
+      if (markdown.trim() === '' && typeof article.transcriptText === 'string') markdown = article.transcriptText;
+      const text = article.transcriptText ?? (article.html ? htmlToText(article.html, 4000) : (article.summary ?? ''));
+      return { article, version: wanted, title, markdown, text, bodyAvailable: markdown.trim() !== '' };
+    }
+    const versions = this.loadVersions(article);
+    const chosen = versions[wanted];
+    if (!chosen?.available || !String(chosen.markdown ?? '').trim()) {
+      throw new Error('当前阅读版本尚未生成，无法保存到笔记');
+    }
+    const markdown = chosen.markdown;
+    return {
+      article,
+      version: wanted,
+      title: chosen.title ?? article.title ?? '',
+      markdown,
+      text: htmlToText(markdownToHtml(markdown), 4000),
+      bodyAvailable: true,
+    };
+  }
+
+  /** Markdown for the clipboard; the client performs the actual clipboard write. */
+  async renderArticleNote(request) {
+    await this.ready;
+    const payload = await this.noteArticlePayload(request);
+    return { markdown: buildClipboardNote(payload), title: payload.title, version: payload.version };
+  }
+
+  /** Save one article, on explicit user action, to a configured host-side target. */
+  async saveArticleNote(request) {
+    await this.ready;
+    const target = request?.target;
+    if (!['markdown-folder', 'flomo'].includes(target)) throw new Error('不支持的笔记目标');
+    const payload = await this.noteArticlePayload(request);
+    const settings = currentNoteSettings(this.store.data);
+    if (target === 'markdown-folder') {
+      if (!settings.markdownFolder) throw new Error('还没有配置 Markdown 笔记目录');
+      const folder = await requireMarkdownDirectory(settings.markdownFolder);
+      const fileName = articleNoteFilename(payload.article, payload.title);
+      const filePath = resolve(folder, fileName);
+      if (!isInsideDirectory(folder, filePath)) throw new Error('无效的笔记文件名');
+      const content = buildNoteFile({ ...payload, savedAt: Date.now() });
+      try {
+        await writeFile(filePath, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        return { ok: true, target, fileName, path: filePath, alreadyExists: false };
+      } catch (error) {
+        if (error?.code === 'EEXIST') return { ok: true, target, fileName, path: filePath, alreadyExists: true };
+        throw new Error(`写入 Markdown 笔记失败：${error?.code ?? error?.message ?? '未知错误'}`);
+      }
+    }
+    if (!settings.flomoUrl) throw new Error('还没有配置 flomo 写入地址');
+    const url = normalizeFlomoUrl(settings.flomoUrl);
+    const content = buildFlomoContent(payload);
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ content, content_type: 'markdown' }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new Error('flomo 写入超时，请先在 flomo 中确认是否已收到，再决定是否重试');
+      }
+      throw new Error('无法连接 flomo，请检查网络后再试');
+    }
+    if (!response.ok) throw new Error(`flomo 返回 HTTP ${response.status}，请检查写入地址和会员状态`);
+    return { ok: true, target, bytes: new TextEncoder().encode(content).length };
   }
 
   /** Null inherits DSH's process-wide policy; other modes use one pooled dispatcher per settings snapshot. */
@@ -719,9 +980,9 @@ export class RssService extends TypertRemoteService {
   }
 
   /** Fetch the body together with the metadata needed to recognize web pages. */
-  async fetchFeedDocument(url, requestHeaders) {
+  async fetchFeedDocument(url, requestHeaders, validators) {
     const mode = this.store.data.settings?.feedProxyMode ?? 'inherit';
-    const headers = feedRequestHeaders(requestHeaders);
+    const headers = withConditionalHeaders(feedRequestHeaders(requestHeaders), validators);
     if (mode === 'inherit') return fetchTextDocument(url, FEED_TIMEOUT_MS, headers);
     const runtime = this.createFeedRuntime?.() ?? await import('undici').catch((cause) => {
       throw new Error('当前 DSH 缺少 undici 运行时，无法为 RSS 启用独立代理', { cause });
@@ -745,6 +1006,7 @@ export class RssService extends TypertRemoteService {
     'generateVersion', 'refresh', 'listSubscriptions', 'addSubscription',
     'removeSubscription', 'updateSubscription', 'opmlPreview', 'opmlImport', 'opmlExport',
     'setRead', 'markAllRead', 'setFavorite', 'getSettings', 'saveSettings', 'prepareChat', 'setReadingContext',
+    'getNoteSettings', 'updateNoteSettings', 'checkNoteFolder', 'renderArticleNote', 'saveArticleNote',
   ];
   const prototype = RssService.prototype;
   for (const name of names) {
@@ -765,6 +1027,32 @@ function sortByDate(left, right) {
   return b - a;
 }
 
+function favoriteSavedAt(data, key) {
+  const record = data.favorites?.[key];
+  if (typeof record?.savedAt === 'number') return record.savedAt;
+  return typeof record === 'number' ? record : 0;
+}
+
+async function requireMarkdownDirectory(folder) {
+  const trimmed = typeof folder === 'string' ? folder.trim() : '';
+  if (trimmed === '' || !isAbsolute(trimmed)) throw new Error('请填写 DSH 主机上的绝对目录路径');
+  const target = resolve(trimmed);
+  let info;
+  try {
+    info = await stat(target);
+  } catch (error) {
+    if (error?.code === 'ENOENT') throw new Error('Markdown 笔记目录不存在');
+    throw new Error('无法访问 Markdown 笔记目录');
+  }
+  if (!info.isDirectory()) throw new Error('填写的 Markdown 笔记路径不是目录');
+  return target;
+}
+
+function isInsideDirectory(folder, filePath) {
+  const rel = relative(folder, filePath);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+}
+
 /** Merge fresh entries ahead of cached ones, keeping stable keys unique. */
 function mergeEntries(cached, fresh) {
   const byKey = new Map();
@@ -777,12 +1065,26 @@ function mergeEntries(cached, fresh) {
 /** Invalid feed documents are input errors, not a temporary outage worth storing. */
 class InvalidSubscriptionError extends Error {}
 
+/** Add stored ETag / Last-Modified validators unless the caller already set them. */
+function withConditionalHeaders(headers, validators) {
+  if (!validators || (!validators.etag && !validators.lastModified)) return headers;
+  const next = { ...(headers ?? {}) };
+  const present = new Set(Object.keys(next).map((name) => name.toLowerCase()));
+  if (validators.etag && !present.has('if-none-match')) next['If-None-Match'] = validators.etag;
+  if (validators.lastModified && !present.has('if-modified-since')) next['If-Modified-Since'] = validators.lastModified;
+  return next;
+}
+
 async function fetchTextDocument(url, timeoutMs, headers) {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow', ...(headers ? { headers } : {}) });
   return readFetchDocument(response, url);
 }
 
 async function readFetchDocument(response, url) {
+  // 304 Not Modified: the stored copy is still current; no body to read.
+  if (response.status === 304) {
+    return { text: '', contentType: '', url: response.url || url, notModified: true };
+  }
   if (!response.ok) {
     const hint = response.status === 401 || response.status === 403
       ? '（站点可能启用了反爬验证；可在订阅源属性 → 高级请求头中填写浏览器 Cookie 后重试）'
@@ -790,10 +1092,12 @@ async function readFetchDocument(response, url) {
     throw new Error(`HTTP ${response.status} for ${url}${hint}`);
   }
   const contentType = response.headers.get('content-type') ?? '';
+  const etag = response.headers.get('etag') || undefined;
+  const lastModified = response.headers.get('last-modified') || undefined;
   const buffer = await response.arrayBuffer();
   if (buffer.byteLength > 5 * 1024 * 1024) throw new Error(`feed larger than 5 MB: ${url}`);
   const text = new TextDecoder(charsetOf(contentType) ?? 'utf-8', { fatal: false }).decode(buffer);
-  return { text, contentType, url: response.url || url };
+  return { text, contentType, url: response.url || url, ...(etag ? { etag } : {}), ...(lastModified ? { lastModified } : {}) };
 }
 
 function charsetOf(contentType) {

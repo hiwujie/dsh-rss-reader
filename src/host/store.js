@@ -39,6 +39,7 @@ function defaults() {
     recent: [],
     annotations: [],
     companionContexts: {},
+    noteSettings: { markdownFolder: '', flomoUrl: '' },
   };
 }
 
@@ -195,9 +196,29 @@ export class RssStore {
   }
 
   setFavorite(key, favorite, article) {
-    if (favorite) this.data.favorites[key] = { savedAt: Date.now() };
-    else delete this.data.favorites[key];
+    if (favorite) {
+      const existing = this.data.favorites[key];
+      const savedAt = typeof existing?.savedAt === 'number' ? existing.savedAt : Date.now();
+      this.data.favorites[key] = { savedAt };
+      if (article?.key === key) this.rememberFavorite(article);
+    } else delete this.data.favorites[key];
     this.touch();
+  }
+
+  /**
+   * Keep the article snapshot a favorite needs to outlive its subscription,
+   * reusing the pinned article cache and body store. This is deliberately not
+   * putArticle: favoriting must not look like opening the article in recent.
+   */
+  rememberFavorite(article) {
+    if (!article || typeof article.key !== 'string' || !this.data.favorites[article.key]) return;
+    const { html, ...metadata } = article;
+    const existing = this.data.articles[article.key];
+    this.data.articles[article.key] = { ...(existing ?? {}), ...metadata, fetchedAt: existing?.fetchedAt ?? Date.now() };
+    if (typeof html === 'string' && html !== '') this.bodies.set(article.key, html);
+    this.trimArticles();
+    this.touch();
+    this.bodies.touch();
   }
 
   isFavorite(key) {
@@ -374,9 +395,17 @@ export class RssStore {
     }
 
     // Cached article metadata/bodies are rebuilt from the new entries on the
-    // next open; the old copies would otherwise be unreachable.
+    // next open; the old copies would otherwise be unreachable. Favorites are
+    // the exception: pin the replacement entry now so the saved article keeps
+    // a snapshot even if the subscription is removed before it is opened.
     for (const oldKey of oldKeys) delete this.data.articles[oldKey];
     this.bodies.delete([...oldKeys]);
+    const newByKey = new Map((newEntries ?? []).map((entry) => [entry?.key, entry]));
+    for (const [oldKey, newKey] of mapping) {
+      if (!this.data.favorites[newKey]) continue;
+      const replacement = newByKey.get(newKey);
+      if (replacement) this.rememberFavorite(replacement);
+    }
     this.touch();
     this.bodies.touch();
     return mapping.size;

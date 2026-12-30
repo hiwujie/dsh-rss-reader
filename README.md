@@ -29,23 +29,23 @@
 
 ```bash
 # 桌面端 profile 为 desktop；Web 端请把 desktop 换成 web
-dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.4.4/dsh-rss-reader-0.4.4.tgz
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.5.0/dsh-rss-reader-0.5.0.tgz
 ```
 
 也可以先从 [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 下载 `.tgz`，再本地安装：
 
 ```bash
-dsh plugin --profile desktop add ./dsh-rss-reader-0.4.4.tgz
+dsh plugin --profile desktop add ./dsh-rss-reader-0.5.0.tgz
 ```
 
 安装完成后，在 DSH 侧边栏打开 **RSS Reader**。如果侧边栏还没有出现，重新启动 DSH 即可。
 
-> 当前版本 **v0.4.4**，适配 DeepSeek Harness 0.4.0-rc.1。更新时，把命令里的版本号换成 [最新 Release](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 的版本即可。
+> 当前版本 **v0.5.0**，适配 DeepSeek Harness 0.4.0-rc.1。更新时，把命令里的版本号换成 [最新 Release](https://github.com/hiwujie/dsh-rss-reader/releases/latest) 的版本即可。
 
 ## 三步上手
 
 1. **添加订阅**：点「订阅源」栏的 `+`，直接输入 RSS 地址；也可以打开「探索订阅」，从精选推荐源里挑。已有订阅可以用 OPML 一次性导入。
-2. **开始阅读**：在「全部 / 未读 / 收藏」之间切换，或用搜索找文章。宽屏下还可以切换两栏或三栏布局。
+2. **开始阅读**：在「全部 / 未读 / 收藏」之间切换，或用搜索找文章。聚合区里的「我的收藏」汇总全部来源；宽屏下还可以切换两栏或三栏布局。
 3. **让 AI 帮忙**：选中正文中的一段话，或点工具栏的魔法棒，右侧会打开 Harness 原生对话。输入框里会带上选段引用，再点「概括要点」「翻译全文」「解释选段」「追问证据」等快捷提示词，或直接输入自己的问题。
 
 > 译文、AI 解读和 AI 伴读使用 Harness 里已配置的模型，插件不内置 API Key。
@@ -64,10 +64,18 @@ dsh plugin --profile desktop add ./dsh-rss-reader-0.4.4.tgz
 
 - **两栏 / 三栏布局**：三栏同时显示订阅源、文章列表和正文；两栏下文章列表与正文交替显示，订阅源栏宽度可拖动并记住。
 - **筛选与搜索**：全部、未读、收藏一键切换，搜索当前频道里的文章，也可以一键全部标为已读。
+- **一个收藏池，两种看法**：聚合区里的「我的收藏」跨所有订阅源，按收藏时间倒序；取消订阅或旧文章滑出更新窗口后，已收藏的标题和当时缓存的正文仍会保留。各订阅源、分组里的「收藏」筛选继续只看本频道，不另外切换模式。
 - **舒适排版**：6 种预设字体（宋体、黑体、思源宋体、思源黑体、霞鹜文楷、朱雀仿宋）或自选设备字体，字号、行距、版心宽度可调。
 - **7 种阅读主题**：跟随应用、明亮、纸张、青绿、雾蓝、深色、纯黑。
 - **列表密度**：舒适 / 紧凑两种密度。
 - **多媒体正文**：正文里的图片、音频和视频都能直接查看或播放。
+
+### 收藏与笔记：把想留的带走
+
+- **文章页分体按钮**：书签旁的笔记图标点击后会保存到上一次成功使用的笔记目标；小箭头打开菜单，可改用其他目标、复制 Markdown、进入笔记设置，以及使用原来的阅读设置、问 AI、打开原文、打印等操作。
+- **保存到 Markdown 文件夹**：在 **插件设置 → 笔记** 里填写 DSH 主机可访问的 Obsidian 库内绝对目录，目录必须已存在。保存当前阅读版本为带 YAML 头信息的 `.md` 文件；同路径已有文件时不覆盖。
+- **保存到 flomo**：在同一页粘贴 flomo 官方 Incoming Webhook 写入地址，保存后会作为凭据隐藏。仅 Pro / Max 会员可用，单条最多 64,000 字节、每日最多 100 条；插件只发送标题、来源、原文链接和当前版本短摘录。
+- **复制 Markdown**：无需配置，适合粘贴到其他笔记应用。所有目标都只在文章页手动点击时写入，不会因收藏自动发送，也不会删除或修改已写入的笔记。
 
 ### AI：从看过到看懂
 
@@ -87,6 +95,22 @@ dsh plugin --profile desktop add ./dsh-rss-reader-0.4.4.tgz
 | `dshrss_remove_subscription` | 取消关注某个订阅 |
 | `dshrss_refresh` | 刷新全部、某个分组或某个订阅源 |
 
+## 后台自动刷新
+
+插件在 Host 侧按设定间隔自动检查订阅源并拉取新文章，不需要一直打开阅读器面板。在 **插件设置 → 订阅管理 → 后台自动刷新** 里可以：
+
+- 开启或关闭后台自动刷新（默认开启）
+- 选择检查间隔：5 / 10 / 15 / 30 / 60 / 120 / 240 分钟（默认 30 分钟）
+
+行为说明：
+
+- 每个订阅源按自己的间隔到期后才拉取；DSH 启动约 10 秒后先跑一轮，之后每分钟检查一次是否有到期源。
+- 失败的源自动退避：连续失败时间隔按 2 倍递增，最多 8 倍（如 30 分钟 → 60 → 120 → 240 分钟封顶），成功一次后恢复。
+- 支持 `ETag` / `Last-Modified` 的源会带条件请求头，服务器返回 304 时不重新解析，只更新检查时间。
+- 同一订阅源的手动刷新与后台刷新共享一次进行中的请求，不会并发重复拉取。
+- 阅读器面板可见时每 5 分钟静默重新读取本地数据，后台刷新到的新文章会自动出现；切回窗口时也会检查一次。
+- 关闭 DSH 后后台刷新停止；所有数据保存在本机，不经过第三方服务。
+
 ## 订阅更新网络
 
 如果某些订阅源需要代理才能拉取，在 **插件设置 → 订阅管理 → 订阅更新网络** 里选择：
@@ -102,9 +126,9 @@ dsh plugin --profile desktop add ./dsh-rss-reader-0.4.4.tgz
 
 ## 数据存在哪
 
-数据保存在本机 `<DSH home>/storages/dsh-rss-reader/`，文章正文单独存于 `bodies.json`。首次启动时，如果发现旧版 `storages/qiaomu-rss/` 且新目录不存在，会复制旧数据并迁移可保留的订阅、收藏、已读与设置；旧文件不会被删除。
+数据保存在本机 `<DSH home>/storages/dsh-rss-reader/`，文章正文单独存于 `bodies.json`。收藏会复用并固定文章元数据与正文缓存；笔记目录和 flomo 写入地址保存在同一数据目录的 `data.json` 中，flomo 地址不会出现在设置接口的返回里。首次启动时，如果发现旧版 `storages/qiaomu-rss/` 且新目录不存在，会复制旧数据并迁移可保留的订阅、收藏、已读与设置；旧文件不会被删除。
 
-> 拉取订阅会直接请求订阅源；生成译文或 AI 解读时，文章内容会发送给你在 Harness 中配置的模型服务。AI 伴读使用 Harness 原生对话，遵循你为 Harness 配置的模型与权限。
+> 拉取订阅会直接请求订阅源；生成译文或 AI 解读时，文章内容会发送给你在 Harness 中配置的模型服务；点击发送到 flomo 时，短摘录会发送给 flomo；保存到 Markdown 文件夹只写本机目录。AI 伴读使用 Harness 原生对话，遵循你为 Harness 配置的模型与权限。
 
 ## 常见问题
 
@@ -141,8 +165,8 @@ git clone https://github.com/hiwujie/dsh-rss-reader.git
 cd dsh-rss-reader
 npm ci
 npm run check   # 构建 + 全部测试 + 包校验 + DSH 兼容检查
-npm pack        # 生成 dsh-rss-reader-0.4.4.tgz
-dsh plugin --profile desktop add dsh-rss-reader-0.4.4.tgz
+npm pack        # 生成 dsh-rss-reader-0.5.0.tgz
+dsh plugin --profile desktop add dsh-rss-reader-0.5.0.tgz
 ```
 
 `src/` 是源码，`lib/` 是构建产物（随仓库一起提交）；只构建用 `npm run build`。欢迎在 Issue 里反馈问题或提交 PR，参与前请阅读 [CONTRIBUTING](CONTRIBUTING.md)。
@@ -169,14 +193,14 @@ dsh plugin --profile desktop add dsh-rss-reader-0.4.4.tgz
 Requires [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.4.0-rc.1+ (0.4.x) and Node.js 24.9+.
 
 ```bash
-dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.4.4/dsh-rss-reader-0.4.4.tgz
+dsh plugin --profile desktop add https://github.com/hiwujie/dsh-rss-reader/releases/download/v0.5.0/dsh-rss-reader-0.5.0.tgz
 ```
 
 Replace `desktop` with your DSH profile if needed (for example `web`), then open **RSS Reader** from the DSH sidebar. You can also download the tarball from [Releases](https://github.com/hiwujie/dsh-rss-reader/releases/latest) and install it locally.
 
 ### More
 
-Supports RSS 2.x, RSS 1.0 (RDF) and Atom 1.0; OPML import / export; editing a subscription's URL from its properties (validated before replacing entries, with read/favorite/AI state carried over for matching entries) and optional custom request headers for protected feeds such as WSJ Chinese (stored locally); two- or three-column reading layouts; unread and favorite filters with search; adjustable typography and seven reading themes; audio and video in articles; feed proxy options; and eight `dshrss_*` agent tools for reading and managing feeds from chat.
+Supports RSS 2.x, RSS 1.0 (RDF) and Atom 1.0; OPML import / export; editing a subscription's URL from its properties (validated before replacing entries, with read/favorite/AI state carried over for matching entries) and optional custom request headers for protected feeds such as WSJ Chinese (stored locally); two- or three-column reading layouts; a cross-feed My Favorites view alongside per-feed favorite filters, with favorites retained after unsubscribe; unread and favorite filters with search; adjustable typography and seven reading themes; audio and video in articles; feed proxy options; one-click note delivery to the last used target, a Markdown folder or a flomo incoming webhook, plus Markdown copy; and eight `dshrss_*` agent tools for reading and managing feeds from chat.
 
 DSH RSS Reader is a community plugin, modified from [qiaomu-rss-dsh](https://github.com/joeseesun/qiaomu-rss-dsh) under GPL-3.0-only. It is not maintained or endorsed by DeepSeek. See [NOTICE](NOTICE) for attribution and modification notes. Data is stored locally under `<DSH home>/storages/dsh-rss-reader/`; AI features use your configured Harness model.
 

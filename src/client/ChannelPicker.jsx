@@ -8,6 +8,8 @@ export function groupChannels(channels) {
   for (const channel of channels) {
     if (channel.key === 'all') {
       sections.聚合.push({ ...channel, subtitle: `${channel.unread} 篇未读` });
+    } else if (channel.key === 'favorites') {
+      sections.聚合.push({ ...channel, subtitle: `${channel.articleCount ?? 0} 篇收藏` });
     } else if (channel.key.startsWith('group:')) {
       sections.订阅分组.push({ ...channel, subtitle: `${channels.filter((item) => item.group === channel.name).length} 个订阅源` });
     } else {
@@ -32,10 +34,10 @@ export function ChannelMark({ channel, size = 22 }) {
       {[...(channel.name || 'R').trim()][0]?.toUpperCase() || 'R'}
     </span>;
   }
-  const IconType = key === 'all' || key === 'feeds:all' ? Layers3 : key === 'feeds:all' || key.startsWith('feed:') ? Rss : key.startsWith('group:') ? Folder : BookOpen;
-  const variant = key === 'all' ? ' all' : '';
+  const IconType = key === 'all' || key === 'feeds:all' ? Layers3 : key.startsWith('feed:') ? Rss : key.startsWith('group:') ? Folder : BookOpen;
+  const variant = key === 'all' ? ' all' : key === 'favorites' ? ' favorites' : '';
   return <span className={`qrs-channel-mark${variant}`} style={{ width:size, height:size, flex:`0 0 ${size}px` }} aria-hidden="true">
-    <IconType size={Math.max(16, Math.round(size*.72))} strokeWidth={1.8} />
+    {key === 'favorites' ? <Icon name="bookmark" size={Math.max(16, Math.round(size*.72))} strokeWidth={1.8} /> : <IconType size={Math.max(16, Math.round(size*.72))} strokeWidth={1.8} />}
   </span>;
 }
 

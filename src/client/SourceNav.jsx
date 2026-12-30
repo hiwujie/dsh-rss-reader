@@ -31,8 +31,9 @@ export function SourceNav({ channels, current, onSelect, onAdd, onDiscover, onMa
   const [collapsed, setCollapsed] = useState(storedCollapsed);
   const [onlyUnread, setOnlyUnread] = useState(storedUnreadOnly);
   const all = channels.find((item) => item.key === 'all');
+  const favorites = channels.find((item) => item.key === 'favorites');
   const groups = channels.filter((item) => item.kind === 'aggregate' && item.key.startsWith('group:'));
-  const feeds = channels.filter((item) => item.key !== 'all' && !item.key.startsWith('group:') && item.key !== 'feeds:all');
+  const feeds = channels.filter((item) => item.kind === 'feed' && item.key !== 'feeds:all');
   const unread = (item) => (Number(item.unread) || 0) > 0;
   const visibleGroups = groups.map((group) => {
     const name = group.key.slice('group:'.length);
@@ -96,6 +97,7 @@ export function SourceNav({ channels, current, onSelect, onAdd, onDiscover, onMa
     </header>
     <div className="qrs-sources-scroll">
       {all && row(all)}
+      {favorites && row(favorites)}
       {visibleGroups.map(({ group, name, children }) => {
         const open = !collapsed.includes(name);
         return <div className="qrs-source-group" key={group.key}>

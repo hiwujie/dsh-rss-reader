@@ -24,6 +24,8 @@ define('Node', dom.window.Node);
 define('getComputedStyle', dom.window.getComputedStyle);
 define('requestAnimationFrame', (cb) => setTimeout(cb, 0));
 define('cancelAnimationFrame', (id) => clearTimeout(id));
+let clipboardText = '';
+Object.defineProperty(dom.window.navigator, 'clipboard', { configurable: true, value: { writeText: async (value) => { clipboardText = String(value); } } });
 
 const req = dependencyRequire;
 const React = req('react');
@@ -97,6 +99,10 @@ let feedRemoved = false;
 let failUpdate = false;
 let failRemove = false;
 let addSubscriptionMode = 'success';
+let noteSettingsState = { markdownFolder: '', flomo: { configured: false } };
+const savedNoteCalls = [];
+let noteAlreadyExists = false;
+let noteSaveShouldFail = false;
 const api = new Proxy({}, {
   get(_target, name) {
     return (...args) => {
@@ -133,24 +139,50 @@ const api = new Proxy({}, {
         if (addSubscriptionMode === 'warn') return Promise.resolve({ id: 'new', name: '新订阅', url: args[0]?.url, status: 'error', lastError: 'The operation was aborted due to timeout', entryCount: 0 });
         return Promise.resolve({ id: 'new', name: '新订阅', url: args[0]?.url, status: 'ok', entryCount: 1 });
       }
-      if (name === 'listChannels') return Promise.resolve({ channels: [
+      if (name === 'listChannels') {
+        const favoriteArticles = ARTICLES.filter((article) => favoriteState.get(article.key));
+        return Promise.resolve({ channels: [
         { key: 'all', kind: 'aggregate', name: '全部订阅', articleCount: ARTICLES.length, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, total: 0 },
+        { key: 'favorites', kind: 'smart', name: '我的收藏', articleCount: favoriteArticles.length, unread: favoriteArticles.filter((article) => !readState.get(article.key)).length, favoriteCount: favoriteArticles.length, total: 0 },
         ...[...knownGroups].map((name) => ({ key: `group:${name}`, kind: 'aggregate', name, articleCount: !feedRemoved && currentSourceGroup === name ? ARTICLES.length : 0, unread: !feedRemoved && currentSourceGroup === name ? [...readState.values()].filter((read) => !read).length : 0, favoriteCount: !feedRemoved && currentSourceGroup === name ? [...favoriteState.values()].filter(Boolean).length : 0, total: 0 })),
         ...(feedRemoved ? [] : [{ key: 'feed:abc', kind: 'feed', name: renamedChannelName, group: currentSourceGroup || undefined, url: currentSourceUrl, unread: [...readState.values()].filter((read) => !read).length, favoriteCount: [...favoriteState.values()].filter(Boolean).length, articleCount: ARTICLES.length, total: ARTICLES.length }]),
         { key: 'feed:featured', kind: 'feed', name: '潮流周刊 · Tw93', url: 'https://weekly.tw93.fun/rss.xml', iconUrl: 'https://example.org/cover.png', unread: 0, favoriteCount: 0, articleCount: 0, total: 0 },
       ] });
+      }
+      if (name === 'getNoteSettings') return Promise.resolve({ settings: noteSettingsState });
+      if (name === 'updateNoteSettings') {
+        const patch = args[0]?.patch ?? args[0] ?? {};
+        noteSettingsState = {
+          markdownFolder: patch.markdownFolder !== undefined ? patch.markdownFolder : noteSettingsState.markdownFolder,
+          flomo: { configured: patch.flomoUrl !== undefined ? Boolean(patch.flomoUrl) : noteSettingsState.flomo.configured },
+        };
+        return Promise.resolve({ settings: noteSettingsState });
+      }
+      if (name === 'checkNoteFolder') return Promise.resolve({ ok: true, path: args[0]?.path ?? '' });
+      if (name === 'renderArticleNote') return Promise.resolve({ markdown: '# 笔记标题\n\n当前版本正文', title: '笔记标题', version: args[0]?.version ?? 'original' });
+      if (name === 'saveArticleNote') {
+        if (noteSaveShouldFail) return Promise.reject(new Error('flomo 返回 HTTP 429'));
+        savedNoteCalls.push(args[0]);
+        return Promise.resolve(args[0]?.target === 'markdown-folder'
+          ? { ok: true, target: 'markdown-folder', fileName: '2026-09-07-笔记标题-a1b2c3d4.md', path: 'D:\\Notes\\RSS\\2026-09-07-笔记标题-a1b2c3d4.md', alreadyExists: noteAlreadyExists }
+          : { ok: true, target: 'flomo' });
+      }
       if (name === 'getSettings') return Promise.resolve({ settings: { defaultVersion: 'original', fontSize: 19, lineHeight: 1.9, textWidth: 36, readingFont: 'serif', readingTheme: 'auto', showImages: true, aiAssist: true, feedProxyMode: 'inherit', feedProxyUrl: '' } });
       if (name === 'listSubscriptions') return Promise.resolve({ subscriptions: [
         ...(feedRemoved ? [] : [{ id: 'abc', name: renamedSubscriptionName, url: currentSourceUrl, group: currentSourceGroup, requestHeaders: currentSourceHeaders, addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 2 }]),
         { id:'featured', name:'潮流周刊 · Tw93', url:'https://weekly.tw93.fun/rss.xml', group: '', addedAt: Date.parse('2026-09-01T00:00:00Z'), lastFetchedAt: Date.parse('2026-09-07T00:00:00Z'), lastError: '', entryCount: 0 },
       ] });
-      if (name === 'listEntries') return Promise.resolve(args[0]?.cursor
-        ? { entries: [{ key: 'feed:3', channelName: '测试源', title: 'Earlier article', publishedAt: '2026-09-01T10:00:00.000Z', read: true }], hasMore: false }
-        : { entries: ARTICLES, hasMore: true, nextCursor: 'older' });
+      if (name === 'listEntries') {
+        const hydrate = (entry) => ({ ...entry, read: readState.get(entry.key) ?? entry.read, favorite: Boolean(favoriteState.get(entry.key)) });
+        if (args[0]?.channel === 'favorites') return Promise.resolve({ entries: ARTICLES.filter((article) => favoriteState.get(article.key)).map(hydrate), hasMore: false });
+        return Promise.resolve(args[0]?.cursor
+          ? { entries: [{ key: 'feed:3', channelName: '测试源', title: 'Earlier article', publishedAt: '2026-09-01T10:00:00.000Z', read: true }], hasMore: false }
+          : { entries: ARTICLES.map(hydrate), hasMore: true, nextCursor: 'older' });
+      }
       if (name === 'getArticle') { const result = {
         article: name === 'getArticle' && args[0]?.key === 'feed:2'
-          ? { key: 'feed:2', title: ARTICLES[1].title, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', read: true, favorite: true }
-          : { key: 'feed:1', title: ARTICLES[0].title, titleZh: ARTICLES[0].titleZh, channelName: '测试源', url: 'https://example.org/a', audio: 'https://example.org/episode.mp3', author: 'Adam', publishedAt: '2026-09-07T10:00:00.000Z', read: false, favorite: false },
+          ? { key: 'feed:2', title: ARTICLES[1].title, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', read: readState.get('feed:2') ?? true, favorite: Boolean(favoriteState.get('feed:2')) }
+          : { key: 'feed:1', title: ARTICLES[0].title, titleZh: ARTICLES[0].titleZh, channelName: '测试源', url: 'https://example.org/a', audio: 'https://example.org/episode.mp3', author: 'Adam', publishedAt: '2026-09-07T10:00:00.000Z', read: readState.get('feed:1') ?? false, favorite: Boolean(favoriteState.get('feed:1')) },
         html: '<p>Full <strong>body</strong> text</p>',
         versions: {
           translation: generatedOnce ? { available: true, source: 'local', markdown: '# 本地译文标题\n\n本地生成的译文正文' } : { available: false, status: 'missing' },
@@ -216,11 +248,11 @@ if (!unreadFilter || unreadFilter.getAttribute('aria-pressed') !== 'false') thro
 unreadFilter.click();
 await tick();
 if (unreadFilter.getAttribute('aria-pressed') !== 'true') throw new Error('unread-only source filter did not turn on');
-if (container.querySelectorAll('.qrs-source-row').length !== 3) throw new Error('unread-only filter should keep all, one group and its unread feed');
+if (container.querySelectorAll('.qrs-source-row').length !== 4) throw new Error('unread-only filter should keep all, favorites, one group and its unread feed');
 if ([...container.querySelectorAll('.qrs-source-row')].some((row) => row.textContent.includes('潮流周刊'))) throw new Error('zero-unread feed visible with filter on');
 unreadFilter.click();
 await tick();
-if (container.querySelector('.qrs-sources').textContent.includes('暂时没有') || container.querySelectorAll('.qrs-source-row').length !== 4) throw new Error('source filter did not restore all feeds');
+if (container.querySelector('.qrs-sources').textContent.includes('暂时没有') || container.querySelectorAll('.qrs-source-row').length !== 5) throw new Error('source filter did not restore all feeds');
 console.log('SOURCE FILTER OK — only groups and feeds with unread articles, restorable');
 
 // ---- filter persists when switching sources -------------------------------
@@ -314,8 +346,9 @@ if (modeLabels[0] !== '原文' || !modeLabels[1].startsWith('译文') || modeLab
 for (const selector of ['.qrs-reader-toolbar', '.qrs-reader-nav', '.qrs-actions']) if (!container.querySelector(selector)) throw new Error(`missing ${selector}`);
 if (container.querySelector('.qrs-reader-toolbar .qrs-back-list')) throw new Error('wide three-column reading should not show a return button while the list is visible');
 if (!container.querySelector('.qrs-reader-toolbar button[aria-label="专注阅读"]')) throw new Error('wide reading lost its focus-mode control');
-if (container.querySelectorAll('.qrs-actions-primary .qrs-icon').length !== 3) throw new Error('primary article actions missing');
-if (!container.querySelector('.qrs-actions-secondary button[aria-label="打开原文"]') || !container.querySelector('.qrs-actions-secondary button[aria-label="更多操作"]')) throw new Error('secondary article actions missing');
+if (container.querySelectorAll('.qrs-actions-primary .qrs-icon').length !== 5) throw new Error('primary article actions missing');
+if (!container.querySelector('.qrs-actions-primary .qrs-note-split button[aria-label="保存到笔记"]') || !container.querySelector('.qrs-actions-primary .qrs-note-split button[aria-label="选择笔记目标和其他操作"]')) throw new Error('note split button missing');
+if (!container.querySelector('.qrs-actions-secondary button[aria-label="打开原文"]') || container.querySelector('.qrs-actions-secondary button[aria-label="更多操作"]')) throw new Error('secondary article actions missing or old menu kept');
 if (!container.querySelector('.qrs-article-card h1') || !container.querySelector('.qrs-article-card .qrs-article-source img, .qrs-article-card .qrs-article-source .qrs-source-letter')) throw new Error('article card hierarchy missing');
 if (container.querySelector('.qrs-article-source .qrs-source-letter')?.textContent !== '测') throw new Error('article source should match the feed by name when channelKey is absent');
 if (!apiCalls.includes('setRead')) throw new Error('opening an unread article did not mark it read');
@@ -360,7 +393,7 @@ console.log('VERSIONS OK — AI 解读 labels, local rewrite content, missing pr
 
 // ---- missing rewrite version uses the accessible explanation wording ------
 rewriteMissing = true;
-container.querySelector('.qrs-actions button[aria-label="更多操作"]').click();
+container.querySelector('.qrs-actions button[aria-label="选择笔记目标和其他操作"]').click();
 await tick();
 button('重新加载文章').click();
 for (let i = 0; i < 6; i += 1) await tick();
@@ -426,9 +459,11 @@ if (root.dataset.columns !== '3' || root.classList.contains('qrs-two-col-list'))
 console.log('TWO-COLUMN READING OK — sources stay, list and article alternate, filters return to list');
 
 // ---- more menu / reading settings ----------------------------------------
-container.querySelector('.qrs-actions button[aria-label="更多操作"]').click();
+container.querySelector('.qrs-actions button[aria-label="选择笔记目标和其他操作"]').click();
 await tick();
+for (const item of ['Markdown 文件夹', 'flomo', '复制 Markdown', '笔记设置…']) if (!buttonHas(item)) throw new Error(`note-menu item missing: ${item}`);
 for (const item of ['阅读设置', '问 AI', '打印 / 存为 PDF', '打开原文']) if (!button(item)) throw new Error(`more-menu item missing: ${item}`);
+if (!text().includes('需配置')) throw new Error('unconfigured note targets should say they need configuration');
 button('阅读设置').click();
 await tick();
 const appearance = container.querySelector('.qrs-reading-settings');
@@ -498,11 +533,12 @@ if (container.querySelector('.qrs-companion') || container.querySelector('.qrs-w
 if (!container.querySelector('.qrs-sidebar')) throw new Error('returning from the companion did not restore the article list');
 console.log('COMPANION OK — text selection, Lucide wand, channel entry, no floating toolbar');
 
-// The Harness edition has no note or daily-journal actions.
+// Legacy note labels stay gone; the Harness edition uses the new note split button.
 for (const label of ['存为 Markdown','阅读笔记','摘录选中文字到工作区日记','导出文章到工作区日记']) {
   if (container.querySelector(`[aria-label="${label}"]`) || button(label)) throw new Error(`legacy note action still visible: ${label}`);
 }
-console.log('NOTELESS HARNESS UI OK');
+if (!container.querySelector('.qrs-note-split')) throw new Error('note split button missing after the legacy note check');
+console.log('NOTE ACTIONS OK — legacy labels stay gone, split button is present');
 
 // ---- settings dialog (subscriptions + OPML) -------------------------------
 container.querySelector('.qrs-topbar button[aria-label="订阅与设置"]').click();
@@ -512,7 +548,7 @@ for (let i = 0; i < 4; i += 1) await tick();
 if (!container.querySelector('.qrs-settings-page[aria-label="DSH RSS Reader 设置"]')) throw new Error('settings dialog missing');
 if (!text().includes('文章外观')) throw new Error('reading settings missing');
 const tabs = container.querySelectorAll('.qrs-settings-tabs button');
-if (tabs.length !== 4) throw new Error('settings navigation incomplete');
+if (tabs.length !== 5) throw new Error('settings navigation incomplete');
 button('订阅管理', container.querySelector('.qrs-settings-tabs')).click();
 await tick();
 if (!container.querySelector('.qrs-subscriptions[aria-label="管理订阅"]')) throw new Error('subscription manager missing from settings');
@@ -539,6 +575,24 @@ Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')
 proxyMode.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
 await tick(); await tick();
 if (!container.querySelector('.qrs-feed-proxy-hint')?.textContent.includes('DSH 不会自动读取系统或浏览器代理')) throw new Error('proxy setting should state DSH environment behavior');
+// Background refresh settings: enabled by default, interval select, disabling the toggle disables the select.
+const refreshToggle = container.querySelector('input[aria-label="后台自动刷新"]');
+const refreshInterval = container.querySelector('select[aria-label="后台刷新间隔"]');
+if (!refreshToggle || refreshToggle.checked !== true) throw new Error('background refresh toggle missing or not enabled by default');
+if (!refreshInterval || refreshInterval.value !== '30' || refreshInterval.options.length !== 7 || refreshInterval.disabled) throw new Error('background refresh interval select missing or has wrong options');
+Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'checked').set.call(refreshToggle, false);
+refreshToggle.dispatchEvent(new dom.window.Event('click', { bubbles: true }));
+await tick(); await tick();
+if (!container.querySelector('select[aria-label="后台刷新间隔"]')?.disabled) throw new Error('disabling background refresh should disable the interval select');
+if (!container.querySelector('.qrs-refresh-card .qrs-feed-proxy-hint')?.textContent.includes('后台自动刷新已关闭')) throw new Error('disabled background refresh guidance missing');
+Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'checked').set.call(refreshToggle, true);
+refreshToggle.dispatchEvent(new dom.window.Event('click', { bubbles: true }));
+await tick(); await tick();
+const refreshSelect = container.querySelector('select[aria-label="后台刷新间隔"]');
+Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value').set.call(refreshSelect, '60');
+refreshSelect.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+await tick(); await tick();
+if (container.querySelector('select[aria-label="后台刷新间隔"]')?.value !== '60') throw new Error('background refresh interval selection did not update');
 container.querySelector('button[aria-label="编辑 透明创业实验"]').click();
 await tick();
 if (!container.querySelector('.qrs-subscription-editor[aria-modal="true"] input[aria-label="订阅名称"]')) throw new Error('subscription editor must open as a modal');
@@ -609,7 +663,7 @@ const pressEscape = async () => {
   await tick();
 };
 const libraryButton = container.querySelector('.qrs-topbar button[aria-label="订阅与设置"]');
-const moreButton = container.querySelector('.qrs-actions button[aria-label="更多操作"]');
+const moreButton = container.querySelector('.qrs-actions button[aria-label="选择笔记目标和其他操作"]');
 
 libraryButton.click();
 await tick();
@@ -909,5 +963,166 @@ if (!addToast?.classList.contains('is-error') || !addToast.textContent.includes(
 addSubscriptionMode = 'success';
 console.log('ADD DIALOG OK — invalid page error stays inline, failed first fetch is reported after saving');
 
+
+// ---- My Favorites view and note split button -------------------------------
+if (!sourceRow('我的收藏')) throw new Error('My Favorites row missing from the source tree');
+const refreshCallsBeforeFavorites = apiArgs.filter((call) => call.name === 'refresh').length;
+container.querySelector('.qrs-channel').click();
+await tick();
+if (!container.querySelector('.qrs-channel-picker')?.textContent.includes('我的收藏')) throw new Error('channel picker is missing My Favorites');
+container.querySelector('.qrs-channel-close').click();
+await tick();
+sourceRow('我的收藏').click();
+await tick(); await tick();
+if (container.querySelector('.qrs-channel-label')?.textContent !== '我的收藏') throw new Error('selecting My Favorites did not update the channel title');
+if (!apiArgs.some((call) => call.name === 'listEntries' && call.args[0]?.channel === 'favorites')) throw new Error('My Favorites did not request the smart channel');
+if (container.querySelector('.qrs-filter-tabs') || container.querySelector('.qrs-topbar button[aria-label="刷新"]')) throw new Error('the favorites collection should hide tabs and refresh');
+if (apiArgs.filter((call) => call.name === 'refresh').length !== refreshCallsBeforeFavorites) throw new Error('opening My Favorites must not trigger a refresh');
+if (container.querySelectorAll('.qrs-entry').length !== 2) throw new Error('My Favorites should show favorites across sources after unsubscribe');
+container.querySelector('.qrs-entry').click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (!container.querySelector('.qrs-article')) throw new Error('could not open an article from My Favorites');
+container.querySelector('.qrs-actions-primary button[aria-label="收藏"]').click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (container.querySelectorAll('.qrs-entry').length !== 1) throw new Error('unfavoriting did not remove the row from My Favorites');
+if (!container.querySelector('.qrs-article')) throw new Error('unfavoriting should not close the open article');
+container.querySelector('.qrs-actions-primary button[aria-label="收藏"]').click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (container.querySelectorAll('.qrs-entry').length !== 2) throw new Error('refavoriting did not restore the row');
+console.log('FAVORITES UI OK — picker, source tree, smart channel, no tabs/refresh, unfavorite/refavorite list sync');
+
+// Unconfigured targets open the notes settings instead of guessing a writer.
+const mainNoteButton = () => container.querySelector('.qrs-actions-primary .qrs-note-main');
+if (mainNoteButton()?.getAttribute('aria-label') !== '保存到笔记') throw new Error('note quick-save should ask for a target on first use');
+mainNoteButton().click();
+await tick();
+const firstNoteMenu = container.querySelector('.qrs-note-menu');
+if (!firstNoteMenu || !firstNoteMenu.textContent.includes('需配置')) throw new Error('first note-menu should mark unconfigured targets');
+buttonHas('Markdown 文件夹', firstNoteMenu).click();
+for (let i = 0; i < 5; i += 1) await tick();
+const notesSettings = container.querySelector('.qrs-settings-page');
+if (!notesSettings || !notesSettings.querySelector('section[aria-label="笔记设置"]')) throw new Error('choosing an unconfigured target did not open notes settings');
+if (!notesSettings.querySelector('#qrs-note-folder') || !notesSettings.querySelector('#qrs-note-flomo')) throw new Error('note configuration inputs missing');
+const folderInput = notesSettings.querySelector('input[aria-label="Markdown 笔记目录"]');
+const flomoInput = notesSettings.querySelector('input[aria-label="flomo 写入地址"]');
+setValue(folderInput, 'D:\\Notes\\RSS');
+await tick();
+button('检查目录', notesSettings).click();
+await tick(); await tick();
+if (!notesSettings.querySelector('.qrs-settings-footer [role="status"]')?.textContent.includes('目录可用')) throw new Error('folder check did not report the checked directory');
+if (!apiArgs.some((call) => call.name === 'checkNoteFolder' && call.args[0]?.path === 'D:\\Notes\\RSS')) throw new Error('folder check did not use the configured absolute path');
+setValue(flomoInput, 'https://flomoapp.com/iwh/user/token/');
+await tick();
+button('保存设置', notesSettings).click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (!apiArgs.some((call) => call.name === 'updateNoteSettings' && call.args[0]?.patch?.markdownFolder === 'D:\\Notes\\RSS' && call.args[0]?.patch?.flomoUrl === 'https://flomoapp.com/iwh/user/token/')) throw new Error('notes settings were not saved together');
+if (flomoInput.value !== '' || !flomoInput.placeholder.includes('已配置')) throw new Error('the saved webhook should become write-only in the form');
+if (notesSettings.textContent.includes('token')) throw new Error('the webhook token must not remain visible after saving');
+const configuredStates = [...notesSettings.querySelectorAll('.qrs-note-state')].map((node) => node.textContent.trim());
+if (configuredStates.filter((state) => state === '已配置').length !== 2) throw new Error(`note statuses did not update: ${configuredStates.join('|')}`);
+console.log('NOTE SETTINGS OK — guided setup, read-only folder check, write-only webhook, save');
+notesSettings.querySelector('button[aria-label="关闭设置"]').click();
+await tick(); await tick();
+
+mainNoteButton().click();
+await tick();
+const configuredNoteMenu = container.querySelector('.qrs-note-menu');
+if (!configuredNoteMenu || configuredNoteMenu.textContent.includes('需配置')) throw new Error('configured targets should not be marked as needing setup');
+button('Markdown 文件夹', configuredNoteMenu).click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (savedNoteCalls.length !== 1 || savedNoteCalls[0]?.target !== 'markdown-folder') throw new Error('choosing the folder target did not save immediately');
+if (mainNoteButton().getAttribute('aria-label') !== '保存到 Markdown 文件夹' || localStorage.getItem('qrs.noteTarget.last') !== 'markdown-folder') throw new Error('the folder target was not remembered after saving');
+if (!container.querySelector('.qrs-toast')?.textContent.includes('已保存到 Markdown 文件夹')) throw new Error('folder save confirmation missing');
+if (container.querySelector('.qrs-note-menu')) throw new Error('choosing a target should close the menu');
+noteAlreadyExists = true;
+mainNoteButton().click();
+for (let i = 0; i < 3; i += 1) await tick();
+if (savedNoteCalls.length !== 2) throw new Error('the main note button did not use the remembered target');
+if (!container.querySelector('.qrs-toast')?.textContent.includes('文件已存在，未覆盖')) throw new Error('existing note warning missing');
+noteAlreadyExists = false;
+container.querySelector('.qrs-note-arrow').click();
+await tick();
+const checkMenu = container.querySelector('.qrs-note-menu');
+if (!checkMenu?.querySelector('.qrs-menu-check')) throw new Error('the remembered target is not marked in the menu');
+button('flomo', checkMenu).click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (savedNoteCalls.length !== 3 || savedNoteCalls[2]?.target !== 'flomo') throw new Error('choosing flomo did not save immediately');
+if (mainNoteButton().getAttribute('aria-label') !== '发送到 flomo' || localStorage.getItem('qrs.noteTarget.last') !== 'flomo') throw new Error('the flomo target was not remembered after saving');
+if (!container.querySelector('.qrs-toast')?.textContent.includes('已发送到 flomo')) throw new Error('flomo confirmation missing');
+noteSaveShouldFail = true;
+mainNoteButton().click();
+for (let i = 0; i < 3; i += 1) await tick();
+const failedNoteToast = container.querySelector('.qrs-toast');
+if (!failedNoteToast?.classList.contains('is-error') || !failedNoteToast.textContent.includes('flomo 返回 HTTP 429')) throw new Error('failed note delivery was not reported');
+if (savedNoteCalls.length !== 3 || mainNoteButton().getAttribute('aria-label') !== '发送到 flomo') throw new Error('a failed save must keep the previous target');
+noteSaveShouldFail = false;
+container.querySelector('.qrs-note-arrow').click();
+await tick();
+button('复制 Markdown', container.querySelector('.qrs-note-menu')).click();
+for (let i = 0; i < 3; i += 1) await tick();
+if (clipboardText !== '# 笔记标题\n\n当前版本正文') throw new Error(`clipboard Markdown wrong: ${clipboardText}`);
+if (!apiArgs.some((call) => call.name === 'renderArticleNote' && call.args[0]?.key === 'feed:1' && call.args[0]?.version)) throw new Error('clipboard export did not render the article on the host');
+if (savedNoteCalls.length !== 3 || mainNoteButton().getAttribute('aria-label') !== '发送到 flomo') throw new Error('copying must not change the remembered note target');
+console.log('NOTE SPLIT BUTTON OK — first use, target memory, existing-file warning, direct save, failure, copy');
+
+// Clearing a configured target invalidates the remembered choice and makes the main button ask again.
+container.querySelector('.qrs-note-arrow').click();
+await tick();
+button('笔记设置…', container.querySelector('.qrs-note-menu')).click();
+for (let i = 0; i < 5; i += 1) await tick();
+const reopenedNotes = container.querySelector('.qrs-settings-page');
+button('清除配置', reopenedNotes).click();
+for (let i = 0; i < 3; i += 1) await tick();
+if (noteSettingsState.flomo.configured) throw new Error('clearing flomo did not update the configuration');
+if (!apiArgs.some((call) => call.name === 'updateNoteSettings' && call.args[0]?.patch?.flomoUrl === null)) throw new Error('clearing flomo did not send a null webhook');
+reopenedNotes.querySelector('button[aria-label="关闭设置"]').click();
+for (let i = 0; i < 4; i += 1) await tick();
+if (mainNoteButton().getAttribute('aria-label') !== '保存到笔记') throw new Error('a cleared target should stop being the quick-save default');
+const savesBeforeFallback = savedNoteCalls.length;
+mainNoteButton().click();
+await tick();
+const fallbackMenu = container.querySelector('.qrs-note-menu');
+if (!fallbackMenu || !fallbackMenu.textContent.includes('需配置')) throw new Error('main note button did not fall back to the target menu');
+if (savedNoteCalls.length !== savesBeforeFallback) throw new Error('falling back to the menu must not save automatically');
+await pressEscape();
+if (container.querySelector('.qrs-note-menu')) throw new Error('Escape did not close the note menu');
+console.log('NOTE TARGET FALLBACK OK — cleared target stops automatic quick-save and asks again');
+
+// ---- silent background polling: visible panel picks up host-refreshed entries ----
+{
+  const originalSetInterval = globalThis.setInterval;
+  let pollCallback = null;
+  globalThis.setInterval = (fn, ms) => {
+    if (ms === 5 * 60_000) { pollCallback = fn; return 999999; }
+    return originalSetInterval(fn, ms);
+  };
+  const freshRoot = document.createElement('div');
+  freshRoot.id = 'poll-root';
+  document.body.appendChild(freshRoot);
+  const clientRoot = ReactDOMClient.createRoot(freshRoot);
+  try {
+    clientRoot.render(React.createElement(registrations.main.component, registrations.main.props.inject()));
+    for (let i = 0; i < 8; i += 1) await tick();
+    if (typeof pollCallback !== 'function') throw new Error('background polling interval (5 minutes) was not registered');
+    // A hidden tab must not trigger the reload.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    const hiddenBefore = apiArgs.length;
+    pollCallback();
+    for (let i = 0; i < 4; i += 1) await tick();
+    if (apiArgs.length !== hiddenBefore) throw new Error('background poll must stay idle while the panel is hidden');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    const before = apiArgs.length;
+    pollCallback();
+    for (let i = 0; i < 6; i += 1) await tick();
+    const after = apiArgs.slice(before).map((call) => call.name);
+    if (!after.includes('listChannels') || !after.includes('listEntries')) throw new Error('background poll did not reload channels and entries');
+    if (after.includes('refresh')) throw new Error('background poll must not call the manual refresh RPC');
+  } finally {
+    clientRoot.unmount();
+    freshRoot.remove();
+    globalThis.setInterval = originalSetInterval;
+    delete document.visibilityState;
+  }
+}
 console.log('CLIENT RENDER TESTS PASSED');
 process.exit(0);

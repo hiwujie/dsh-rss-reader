@@ -186,6 +186,14 @@
 .qrs-menu { padding: 6px; border-radius: 12px; border-color: var(--qrs-border-subtle); box-shadow: 0 12px 32px rgba(0, 0, 0, .14), 0 1px 2px rgba(0, 0, 0, .04); }
 .qrs-menu button { min-height: 34px; padding: 7px 10px; border-radius: 7px; font-size: 12.5px; }
 .qrs-root .qrs-menu button:hover { background: var(--qrs-hover-soft); }
+.qrs-note-split { display: inline-flex; align-items: center; position: relative; }
+.qrs-root .qrs-note-split .qrs-note-arrow { width: 20px; height: 28px; padding: 3px; margin-left: -3px; color: var(--qrs-muted); }
+.qrs-root .qrs-note-split .qrs-note-arrow:hover { color: var(--qrs-fg); }
+.qrs-root .qrs-note-split button:disabled { opacity: .5; cursor: default; }
+.qrs-note-menu { top: 34px; left: 0; right: auto; min-width: 252px; }
+.qrs-menu-label { padding: 6px 10px 3px; color: var(--qrs-muted); font-size: 10.5px; font-weight: 600; letter-spacing: .04em; }
+.qrs-menu-hint { margin-left: auto; color: var(--qrs-muted); font-size: 11px; }
+.qrs-note-menu .qrs-menu-check { margin-left: auto; color: var(--qrs-accent); }
 
 @container (min-width: 1180px) {
   .qrs-workarea:not(.has-companion) > .qrs-main > .qrs-layout { grid-template-columns: min(var(--qrs-list-width), calc(100cqw - 224px - 520px)) 1px minmax(0, 1fr); }

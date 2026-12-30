@@ -143,7 +143,7 @@ try {
   const service = Object.create(RssService.prototype);
   service.store = store;
   service.ready = Promise.resolve();
-  service.fetchFeed = async () => refreshedXml;
+  service.fetchFeedDocument = async () => ({ text: refreshedXml, contentType: 'application/rss+xml', url: 'https://example.test/feed' });
   await service.refreshSubscription(store.data.subscriptions[0]);
   const refreshed = await store.getArticle(key);
   assert.equal(store.data.subscriptions[0].entries[0].title, 'Correct title', store.data.subscriptions[0].lastError);
